@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/roots/trellis-cli/pkg/converge/host/hosttest"
 	"github.com/roots/trellis-cli/pkg/converge/project"
@@ -40,20 +41,49 @@ func TestSessionPlanApplyWithExternalDatabase(t *testing.T) {
 	h.Files["/etc/os-release"].Data = []byte("ID=debian\nVERSION_ID=\"13\"\n") // the fixture says os: debian-13
 	f := &fakeSSH{host: h, users: map[string]bool{"root": true}, installed: map[string]bool{}}
 	var out bytes.Buffer
-	s := &remote.Session{Out: &out, Users: []string{"admin", "root"}}
+	clock := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	now := func() time.Time { clock = clock.Add(100 * time.Millisecond); return clock }
+	s := &remote.Session{Out: &out, Users: []string{"admin", "root"}, Now: now, Start: clock}
 	_, srv := session(t, "external-db", "production", s, f)
 	if srv.Target.User != "root" || srv.Target.Host != "198.51.100.7" {
 		t.Fatalf("target = %+v", srv.Target)
 	}
 
+	s.Header(srv, "Provisioning")
 	if err := s.Plan(ctx, srv); err != nil {
 		t.Fatal(err)
 	}
-	if srv.Plan.Empty() || !strings.Contains(out.String(), "198.51.100.7") {
-		t.Fatalf("plan output:\n%s", out.String())
+	s.ShowPlan(srv)
+	for _, want := range []string{
+		"Provisioning production  198.51.100.7 · Debian 13\n",
+		"  Packages      ", "to install",
+		"  Databases     2 to create · example_com_production\n",
+		"  Services      5 to start · fail2ban, nftables, nginx +2\n",
+		" resources unchanged",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("plan output lacks %q:\n%s", want, out.String())
+		}
 	}
+	out.Reset()
 	if err := s.Apply(ctx, srv); err != nil {
 		t.Fatal(err)
+	}
+	// Without a terminal, each stage is printed once it's done.
+	for _, want := range []string{"  ✓ Packages      ", "  ✓ Databases     ", "✓ production provisioned · "} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("apply output lacks %q:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "\x1b") {
+		t.Errorf("escape codes without a terminal:\n%q", out.String())
+	}
+	// The engine comes back to some stages (services, certificates); each
+	// is still printed once.
+	for _, label := range []string{"Repositories", "Packages", "Users", "Files", "Certificates", "Services", "Databases", "Commands"} {
+		if n := strings.Count(out.String(), "✓ "+label+" "); n != 1 {
+			t.Errorf("%s printed %d times:\n%s", label, n, out.String())
+		}
 	}
 	if h.Packages["nginx"] == "" || h.Packages["mariadb-server"] != "" || h.Packages["mariadb-client"] == "" {
 		t.Error("an external database means no local MariaDB server")
@@ -68,6 +98,11 @@ func TestSessionPlanApplyWithExternalDatabase(t *testing.T) {
 	}
 	if !srv.Plan.Empty() {
 		t.Errorf("not converged:\n%s", out.String())
+	}
+	out.Reset()
+	s.UpToDate(srv)
+	if got := out.String(); !strings.HasPrefix(got, "✓ Up to date · ") || !strings.Contains(got, " resources checked · ") {
+		t.Errorf("up to date = %q", got)
 	}
 }
 

@@ -295,6 +295,7 @@ func (r *run) startDeferred() error {
 			if s, ok := live[u]; !ok || s.Active() || (!s.Enabled() && !r.wantsActive(u)) {
 				continue
 			}
+			r.stage("services")
 			r.log("start", u, "deferred from package install")
 			if _, err := r.h.Run(r.ctx, host.Cmd{Argv: []string{"systemctl", "start", u}}); err != nil {
 				return err

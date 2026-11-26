@@ -17,6 +17,9 @@ import (
 	"github.com/roots/trellis-cli/pkg/converge/state"
 )
 
+// OpStage is the Event.Op that starts a stage; Event.Target names it.
+const OpStage = "stage"
+
 // Event reports progress during apply.
 type Event struct {
 	Op      string // an action Op, or "run", "notify", "rollback", "warn"
@@ -115,9 +118,23 @@ type run struct {
 	order         []string                   // deferred units in first-seen order
 	issue         []manifest.Resource        // Let's Encrypt certs to issue
 	notified      []string
+	stageName     string // the stage last announced to the client
 }
 
 func (r *run) log(op, target, msg string) { r.opts.Log(Event{Op: op, Target: target, Message: msg}) }
+
+// stage tells the client which part of the run the following events belong
+// to, so it can group progress. Stages are a phase name (see
+// manifest.Phase), or "prune". Work outside a phase announces the stage it
+// belongs to: deferred daemon starts and unit reloads are "services", and
+// Let's Encrypt issuance is "certs". Repeating the current stage is a no-op.
+func (r *run) stage(name string) {
+	if r.stageName == name {
+		return
+	}
+	r.stageName = name
+	r.log(OpStage, name, "")
+}
 
 func (r *run) execute(p *Plan) error {
 	byPhase := map[manifest.Phase][]Action{}
@@ -154,6 +171,7 @@ func (r *run) execute(p *Plan) error {
 		if len(acts) == 0 {
 			continue
 		}
+		r.stage(phase.String())
 		if err := r.phase(acts); err != nil {
 			return err
 		}
@@ -375,6 +393,7 @@ func (r *run) flushDeferred() error {
 		if r.stopped[unit] {
 			continue // pruned: its own unit file's removal notified it
 		}
+		r.stage("services")
 		if err := r.check(n); err != nil {
 			return err
 		}
@@ -542,6 +561,7 @@ func (r *run) issueCerts() error {
 	}
 	for _, res := range r.issue {
 		c := res.Cert
+		r.stage("certs")
 		r.log("issue", res.Name, strings.Join(c.Domains, " "))
 		if _, err := r.h.Run(r.ctx, certbotCmd(res.Name, c)); err != nil {
 			r.completed[res.ID()] = false
@@ -578,6 +598,7 @@ func (r *run) prune(acts []Action) error {
 	if len(acts) == 0 {
 		return nil
 	}
+	r.stage("prune")
 	var phases []manifest.Phase
 	byPhase := map[manifest.Phase][]Action{}
 	for _, a := range acts {

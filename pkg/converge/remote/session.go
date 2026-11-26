@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
+	"time"
 
 	"github.com/roots/trellis-cli/pkg/converge/agent"
 	"github.com/roots/trellis-cli/pkg/converge/config"
@@ -15,7 +17,9 @@ import (
 
 // Server is an environment's server: its manifest, connection and plan.
 type Server struct {
-	Name     string
+	Name     string // for messages: the environment's host, and the override if any
+	Env      string // environment name
+	Host     string // the address connected to
 	Manifest *manifest.Manifest
 	Target   Target
 	Binary   Binary
@@ -35,6 +39,36 @@ type Session struct {
 	Users []string
 	// SudoPassword is the admin user's sudo password (admin_password).
 	SudoPassword string
+
+	// Terminal, if set, is where Apply draws live progress (a TTY).
+	// Otherwise each stage is printed to Out as it finishes.
+	Terminal io.Writer
+	// Color adds ANSI colors to output.
+	Color bool
+	// Width returns the terminal's columns (0 if unknown), so live
+	// progress lines never wrap.
+	Width func() int
+	// Verbose lists every resource in plans and every step of an apply.
+	Verbose bool
+	// Start is when the command started, for the total time shown at the end.
+	Start time.Time
+	// Now is the clock (tests); time.Now if nil.
+	Now func() time.Time
+}
+
+func (s *Session) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+func (s *Session) elapsed() string {
+	start := s.Start
+	if start.IsZero() {
+		return ""
+	}
+	return formatDuration(s.now().Sub(start))
 }
 
 // Connect logs in to env's server, checks how to get root, and makes sure
@@ -50,7 +84,7 @@ func (s *Session) Connect(ctx context.Context, env *config.Environment, m *manif
 	if host == "" {
 		return nil, fmt.Errorf("environment %s has no host (use --lima or --host for a local VM)", env.Name)
 	}
-	srv := &Server{Name: env.ServerName(), Manifest: m}
+	srv := &Server{Name: env.ServerName(), Env: env.Name, Host: host, Manifest: m}
 	if srv.Name != host {
 		srv.Name += " " + host
 	}
@@ -75,7 +109,26 @@ func (s *Session) Connect(ctx context.Context, env *config.Environment, m *manif
 	return srv, nil
 }
 
-// Plan asks the agent for a plan and renders it.
+// Header introduces the run, e.g. "Provisioning production  203.0.113.10 · Ubuntu 26.04".
+func (s *Session) Header(srv *Server, verb string) {
+	st := style(s.Color)
+	about := srv.Host
+	if os := osName(srv.Manifest.OS); os != "" {
+		about += " · " + os
+	}
+	fmt.Fprintf(s.Out, "%s  %s\n\n", st.bold(verb+" "+srv.Env), st.dim(about))
+}
+
+// osName turns a manifest OS ("ubuntu-26.04") into "Ubuntu 26.04".
+func osName(os string) string {
+	name, version, ok := strings.Cut(os, "-")
+	if !ok || name == "" {
+		return os
+	}
+	return strings.ToUpper(name[:1]) + name[1:] + " " + version
+}
+
+// Plan asks the agent for a plan.
 func (s *Session) Plan(ctx context.Context, srv *Server) error {
 	srv.Plan = nil
 	err := s.SSH.Call(ctx, srv.Target, srv.Binary, agent.Request{Mode: agent.ModePlan, Manifest: srv.Manifest}, func(m agent.Message) {
@@ -89,9 +142,30 @@ func (s *Session) Plan(ctx context.Context, srv *Server) error {
 	if srv.Plan == nil {
 		return fmt.Errorf("%s: agent returned no plan", srv.Name)
 	}
-	srv.Plan.Render(s.Out, srv.Name)
-	_, _ = fmt.Fprintln(s.Out)
 	return nil
+}
+
+// ShowPlan prints the plan grouped by stage, or every resource if Verbose.
+func (s *Session) ShowPlan(srv *Server) {
+	st := style(s.Color)
+	if s.Verbose {
+		srv.Plan.Render(s.Out, srv.Name)
+	} else {
+		for _, v := range planStages(srv.Plan) {
+			fmt.Fprintf(s.Out, "  %s%s\n", pad(v.label, labelWidth), v.summary(false))
+		}
+		fmt.Fprintf(s.Out, "\n  %s\n", st.dim(fmt.Sprintf("%d changes · %d resources unchanged", len(srv.Plan.Actions), srv.Plan.Unchanged)))
+	}
+	for _, warn := range srv.Plan.Warnings {
+		fmt.Fprintf(s.Out, "  %s %s\n", st.yellow("!"), warn)
+	}
+	_, _ = fmt.Fprintln(s.Out)
+}
+
+// UpToDate reports that the server already matches the plan.
+func (s *Session) UpToDate(srv *Server) {
+	st := style(s.Color)
+	fmt.Fprintf(s.Out, "%s %s\n", st.green("✓"), join("Up to date", fmt.Sprintf("%d resources checked", srv.Plan.Unchanged), s.elapsed()))
 }
 
 // Apply applies the reviewed plan. The agent refuses if its plan differs
@@ -103,20 +177,34 @@ func (s *Session) Apply(ctx context.Context, srv *Server) error {
 	if srv.Plan.Empty() {
 		return nil
 	}
-	fmt.Fprintf(s.Out, "%s\n", srv.Name)
+	w, live := s.Out, false
+	if s.Terminal != nil {
+		w, live = s.Terminal, true
+	}
+	st := style(s.Color)
+	pr := newProgress(w, srv.Plan, live, s.Verbose, st, s.now, s.Width)
+	pr.animate(80 * time.Millisecond)
+	var res *engine.Result
 	err := s.SSH.Call(ctx, srv.Target, srv.Binary, agent.Request{
 		Mode: agent.ModeApply, Manifest: srv.Manifest, Expect: srv.Plan.Hash(),
 	}, func(m agent.Message) {
 		switch m.Type {
 		case "event":
-			_, _ = fmt.Fprintln(s.Out, m.Event.String())
+			pr.event(*m.Event)
 		case "result":
-			fmt.Fprintf(s.Out, "  ✓ generation %d applied\n\n", m.Result.Generation)
+			res = m.Result
 		}
 	})
+	pr.finish(err)
 	if err != nil {
 		return fmt.Errorf("%s: %w", srv.Name, err)
 	}
+	changes := len(srv.Plan.Actions)
+	if res != nil {
+		changes = res.Changed
+	}
+	changes += pr.extraChanges()
+	fmt.Fprintf(s.Out, "\n%s %s\n", st.green("✓"), join(srv.Env+" provisioned", fmt.Sprintf("%d changes", changes), s.elapsed()))
 	return nil
 }
 

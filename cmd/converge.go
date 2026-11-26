@@ -11,8 +11,11 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/cli"
+	"github.com/mattn/go-isatty"
+	"golang.org/x/term"
 
 	"github.com/roots/trellis-cli/app_paths"
 	"github.com/roots/trellis-cli/pkg/converge/lock"
@@ -169,9 +172,10 @@ type ConvergeRunCommand struct {
 	Version string
 	Apply   bool
 
-	flags *flag.FlagSet
-	conn  connection
-	yes   bool
+	flags   *flag.FlagSet
+	conn    connection
+	yes     bool
+	verbose bool
 }
 
 // connection holds the flags of commands that talk to servers.
@@ -238,6 +242,7 @@ func NewConvergeRunCommand(ui cli.Ui, version string, apply bool) *ConvergeRunCo
 	c.flags = flag.NewFlagSet("", flag.ContinueOnError)
 	c.flags.Usage = func() { c.UI.Info(c.Help()) }
 	c.conn.register(c.flags)
+	c.flags.BoolVar(&c.verbose, "v", false, "List every resource and step")
 	if apply {
 		c.flags.BoolVar(&c.yes, "yes", false, "Apply without asking for confirmation")
 	}
@@ -260,6 +265,7 @@ func (c *ConvergeRunCommand) Run(args []string) int {
 	}
 	ctx, cancel := signalContext()
 	defer cancel()
+	start := time.Now()
 
 	compiled := compileEnv(c.UI, p, env, c.Version)
 	if compiled == nil {
@@ -271,17 +277,42 @@ func (c *ConvergeRunCommand) Run(args []string) int {
 		c.UI.Error(err.Error())
 		return 1
 	}
+	s.Start, s.Verbose = start, c.verbose
+	if isatty.IsTerminal(os.Stdout.Fd()) && os.Getenv("TERM") != "dumb" {
+		s.Color = os.Getenv("NO_COLOR") == ""
+		if !c.verbose {
+			s.Terminal = os.Stdout
+			s.Width = func() int {
+				w, _, err := term.GetSize(int(os.Stdout.Fd()))
+				if err != nil {
+					return 0
+				}
+				return w
+			}
+		}
+	}
+	verb := "Planning"
+	if c.Apply {
+		verb = "Provisioning"
+	}
+	s.Header(srv, verb)
 	if err := s.Plan(ctx, srv); err != nil {
 		c.UI.Error(err.Error())
 		return 1
 	}
 	if srv.Plan.Empty() {
-		c.UI.Info("No changes. Servers match trellis.yml.")
+		s.UpToDate(srv)
 		return 0
 	}
 	if !c.Apply {
+		s.ShowPlan(srv)
 		c.UI.Info(fmt.Sprintf("Run `trellis converge apply %s` to apply these changes.", env))
 		return 0
+	}
+	// With --yes the progress shows the same stages, so the plan isn't
+	// printed separately (unless -v asks for every resource).
+	if !c.yes || c.verbose {
+		s.ShowPlan(srv)
 	}
 	if !c.yes {
 		answer, err := c.UI.Ask("Apply these changes? [y/N]")
@@ -289,12 +320,12 @@ func (c *ConvergeRunCommand) Run(args []string) int {
 			c.UI.Info("Cancelled.")
 			return 1
 		}
+		_, _ = fmt.Fprintln(out)
 	}
 	if err := s.Apply(ctx, srv); err != nil {
 		c.UI.Error(err.Error())
 		return 1
 	}
-	c.UI.Info("Done.")
 	return 0
 }
 
@@ -317,6 +348,7 @@ func (c *ConvergeRunCommand) Help() string {
 	if c.Apply {
 		extra = "  --yes           Apply without asking for confirmation\n"
 	}
+	extra = "  -v              List every resource and step\n" + extra
 	return fmt.Sprintf(`Usage: trellis converge %s [options] <environment>
 
 Compiles the environment, connects to each node over SSH (as admin, falling
