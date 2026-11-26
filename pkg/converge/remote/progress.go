@@ -292,7 +292,7 @@ func activity(e engine.Event) string {
 	case "fetch":
 		return "downloading " + target
 	case "install":
-		return fmt.Sprintf("installing %d packages", len(strings.Fields(target)))
+		return "installing " + plural(len(strings.Fields(target)), "package")
 	case "start":
 		return "starting " + unitName(target)
 	case "notify":

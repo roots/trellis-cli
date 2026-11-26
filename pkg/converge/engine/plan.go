@@ -28,6 +28,9 @@ type Action struct {
 	Op       Op                `json:"op"`
 	Resource manifest.Resource `json:"resource"`
 	Reasons  []string          `json:"reasons,omitempty"`
+	// Current is a changed file's content on the host, for showing a diff
+	// (see AddCurrentContent). Hash doesn't cover it.
+	Current *string `json:"current,omitempty"`
 }
 
 func (a Action) ID() manifest.ID { return a.Resource.ID() }

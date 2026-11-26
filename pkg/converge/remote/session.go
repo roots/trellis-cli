@@ -145,7 +145,8 @@ func (s *Session) Plan(ctx context.Context, srv *Server) error {
 	return nil
 }
 
-// ShowPlan prints the plan grouped by stage, or every resource if Verbose.
+// ShowPlan prints the plan grouped by stage (every resource if Verbose),
+// then a diff for each file whose content changes.
 func (s *Session) ShowPlan(srv *Server) {
 	st := style(s.Color)
 	if s.Verbose {
@@ -154,8 +155,10 @@ func (s *Session) ShowPlan(srv *Server) {
 		for _, v := range planStages(srv.Plan) {
 			fmt.Fprintf(s.Out, "  %s%s\n", pad(v.label, labelWidth), v.summary(false))
 		}
-		fmt.Fprintf(s.Out, "\n  %s\n", st.dim(fmt.Sprintf("%d changes · %d resources unchanged", len(srv.Plan.Actions), srv.Plan.Unchanged)))
 	}
+	_, _ = fmt.Fprintln(s.Out)
+	writeFileDiffs(s.Out, srv.Plan, st, s.Verbose)
+	fmt.Fprintf(s.Out, "  %s\n", st.dim(plural(len(srv.Plan.Actions), "change")+" · "+plural(srv.Plan.Unchanged, "resource")+" unchanged"))
 	for _, warn := range srv.Plan.Warnings {
 		fmt.Fprintf(s.Out, "  %s %s\n", st.yellow("!"), warn)
 	}
@@ -165,7 +168,7 @@ func (s *Session) ShowPlan(srv *Server) {
 // UpToDate reports that the server already matches the plan.
 func (s *Session) UpToDate(srv *Server) {
 	st := style(s.Color)
-	fmt.Fprintf(s.Out, "%s %s\n", st.green("✓"), join("Up to date", fmt.Sprintf("%d resources checked", srv.Plan.Unchanged), s.elapsed()))
+	fmt.Fprintf(s.Out, "%s %s\n", st.green("✓"), join("Up to date", plural(srv.Plan.Unchanged, "resource")+" checked", s.elapsed()))
 }
 
 // Apply applies the reviewed plan. The agent refuses if its plan differs
@@ -204,7 +207,7 @@ func (s *Session) Apply(ctx context.Context, srv *Server) error {
 		changes = res.Changed
 	}
 	changes += pr.extraChanges()
-	fmt.Fprintf(s.Out, "\n%s %s\n", st.green("✓"), join(srv.Env+" provisioned", fmt.Sprintf("%d changes", changes), s.elapsed()))
+	fmt.Fprintf(s.Out, "\n%s %s\n", st.green("✓"), join(srv.Env+" provisioned", plural(changes, "change"), s.elapsed()))
 	return nil
 }
 
@@ -251,4 +254,12 @@ func (s *Session) Rollback(ctx context.Context, srv *Server, site, phpUnit strin
 		func(res *agent.ReleaseResult) {
 			fmt.Fprintf(s.Out, "  ✓ rolled back %s → %s\n\n", res.From, res.To)
 		})
+}
+
+// plural formats a count of things: "1 change", "2 changes".
+func plural(n int, thing string) string {
+	if n == 1 {
+		return "1 " + thing
+	}
+	return fmt.Sprintf("%d %ss", n, thing)
 }

@@ -169,7 +169,11 @@ func (r *run) prefetch(pkgs []manifest.Package) {
 	for _, d := range debs {
 		total += d.size
 	}
-	r.log("fetch", fmt.Sprintf("%d packages (%.1f MB)", len(debs), float64(total)/1e6), "")
+	noun := "packages"
+	if len(debs) == 1 {
+		noun = "package"
+	}
+	r.log("fetch", fmt.Sprintf("%d %s (%.1f MB)", len(debs), noun, float64(total)/1e6), "")
 	work := make(chan debURI)
 	var wg sync.WaitGroup
 	for range min(prefetchers, len(debs)) {

@@ -104,6 +104,21 @@ func TestSessionPlanApplyWithExternalDatabase(t *testing.T) {
 	if got := out.String(); !strings.HasPrefix(got, "✓ Up to date · ") || !strings.Contains(got, " resources checked · ") {
 		t.Errorf("up to date = %q", got)
 	}
+
+	// Drift in a managed file: the plan shows what's on the server now
+	// (sent by the agent) against what it will be.
+	conf := h.Files["/etc/nginx/nginx.conf"]
+	conf.Data = append(conf.Data, []byte("# edited by hand\n")...)
+	if err := s.Plan(ctx, srv); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	s.ShowPlan(srv)
+	for _, want := range []string{"  Files         1 to update\n", "  /etc/nginx/nginx.conf\n", "    -# edited by hand\n", "  1 change · "} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("plan lacks %q:\n%s", want, out.String())
+		}
+	}
 }
 
 func TestHostOverride(t *testing.T) {

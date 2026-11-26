@@ -112,6 +112,9 @@ func serve(ctx context.Context, h host.Host, lock Locker, in io.Reader, send fun
 		return err
 	}
 	p := engine.Compute(req.Manifest, obs)
+	if req.Mode == ModePlan {
+		engine.AddCurrentContent(h, p, obs) // for diffs; apply doesn't need them
+	}
 	send(Message{Type: "plan", Plan: p.Redacted()})
 	if req.Mode != ModeApply {
 		return nil
