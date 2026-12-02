@@ -1,0 +1,610 @@
+{
+  "$defs": {
+    "Access": {
+      "additionalProperties": false,
+      "properties": {
+        "admins": {
+          "description": "Admins log in as admin (passwordless sudo) or root, and can decrypt secrets. github:\u003cuser\u003e, file:\u003cpath\u003e or a public key.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "deploy": {
+          "description": "Keys that can log in as the web user (default: admins).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "recipients": {
+          "description": "Extra age public keys (age1…) that can decrypt secrets, e.g. CI.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "Command": {
+      "additionalProperties": false,
+      "properties": {
+        "env": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "description": "Environment variables (values may be secret:\u003cpath\u003e; kept out of plans and history).",
+          "type": "object"
+        },
+        "name": {
+          "description": "Name shown in plans and history (default: derived from run). Letters, digits, - and _.",
+          "type": "string"
+        },
+        "on": {
+          "description": "Server paths (files, or directories ending in /) managed by Trellis or server/files/; a change re-runs the command.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "run": {
+          "description": "Shell command, run as root with /bin/sh -c after everything else. Runs once, then when run, env or a watched file changes.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "DBAdmin": {
+      "additionalProperties": false,
+      "properties": {
+        "password": {
+          "description": "Admin password (use secret:\u003cpath\u003e).",
+          "type": "string"
+        },
+        "user": {
+          "description": "Admin user on the external database.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Environment": {
+      "additionalProperties": false,
+      "properties": {
+        "access": {
+          "$ref": "#/$defs/Access",
+          "description": "Overrides top-level access for this environment."
+        },
+        "database": {
+          "$ref": "#/$defs/ExternalDatabase",
+          "description": "An external database (e.g. RDS). Without it, MariaDB runs on the server."
+        },
+        "host": {
+          "description": "The server's address (one server per environment). Optional in development (use --lima or --host).",
+          "type": "string"
+        },
+        "port": {
+          "description": "SSH port (default 22).",
+          "type": "integer"
+        },
+        "server": {
+          "$ref": "#/$defs/Server",
+          "description": "Overrides the top-level server settings for this environment."
+        },
+        "sites": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Site"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "Per-environment site overrides, keyed by site name. null excludes a site from this environment.",
+          "propertyNames": {
+            "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"
+          },
+          "type": "object"
+        },
+        "user": {
+          "description": "SSH user for provisioning (default: root). Any other user needs passwordless sudo.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ExternalDatabase": {
+      "additionalProperties": false,
+      "properties": {
+        "admin": {
+          "$ref": "#/$defs/DBAdmin",
+          "description": "Admin credentials used to create databases and users."
+        },
+        "host": {
+          "description": "Database server hostname.",
+          "type": "string"
+        },
+        "port": {
+          "description": "Database port (default 3306).",
+          "type": "integer"
+        },
+        "tls": {
+          "description": "Connect over TLS (default true; false for a database on a private network without TLS).",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "FPM": {
+      "additionalProperties": false,
+      "properties": {
+        "max_children": {
+          "description": "Maximum PHP-FPM workers per site (default 10).",
+          "type": "integer"
+        },
+        "max_requests": {
+          "description": "Requests a worker serves before being recycled (default 500).",
+          "type": "integer"
+        },
+        "max_spare_servers": {
+          "description": "Maximum idle workers (dynamic).",
+          "type": "integer"
+        },
+        "min_spare_servers": {
+          "description": "Minimum idle workers (dynamic).",
+          "type": "integer"
+        },
+        "pm": {
+          "description": "Process manager: dynamic (default), static or ondemand.",
+          "enum": [
+            "dynamic",
+            "static",
+            "ondemand"
+          ],
+          "type": "string"
+        },
+        "start_servers": {
+          "description": "Workers started with the pool (dynamic).",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "Fail2ban": {
+      "additionalProperties": false,
+      "properties": {
+        "wp_login": {
+          "description": "Ban IPs that keep failing WordPress logins (default true). Turn it off behind a proxy nginx doesn't see real client IPs through. The xmlrpc.php jail is on when any site allows XML-RPC.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "Firewall": {
+      "additionalProperties": false,
+      "properties": {
+        "allow": {
+          "description": "Ports open to everyone: 41641/udp, 8443, or a range like 60000-61000/udp (tcp without a protocol).",
+          "items": {
+            "pattern": "^[0-9]+(-[0-9]+)?(/(tcp|udp))?$",
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "Mail": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "description": "From address for all mail sent by the server.",
+          "type": "string"
+        },
+        "password": {
+          "description": "SMTP password (use secret:\u003cpath\u003e).",
+          "type": "string"
+        },
+        "smtp": {
+          "description": "SMTP server as host:port, e.g. smtp.postmarkapp.com:587.",
+          "type": "string"
+        },
+        "user": {
+          "description": "SMTP user (may be secret:\u003cpath\u003e).",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "PHP": {
+      "additionalProperties": false,
+      "properties": {
+        "fpm": {
+          "$ref": "#/$defs/FPM",
+          "description": "PHP-FPM process manager settings for every site's pool (each site can override them under its php.fpm)."
+        },
+        "ini": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "description": "php.ini settings for PHP-FPM and the CLI.",
+          "type": "object"
+        },
+        "version": {
+          "description": "PHP version from packages.sury.org, e.g. \"8.4\".",
+          "pattern": "^[0-9]+\\.[0-9]+$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "SSH": {
+      "additionalProperties": false,
+      "properties": {
+        "allow_from": {
+          "description": "IPs or CIDRs allowed to SSH, or [any].",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rate_limit": {
+          "description": "Rate-limit new SSH connections per source IP (default true).",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "Server": {
+      "additionalProperties": false,
+      "properties": {
+        "auto_updates": {
+          "anyOf": [
+            {
+              "const": false
+            },
+            {
+              "enum": [
+                "all",
+                "distro"
+              ],
+              "type": "string"
+            }
+          ],
+          "description": "What unattended-upgrades installs daily (around 6:00 server time): all (default: the distro's security and bugfix updates, plus bugfix and security releases of nginx, PHP and MariaDB within its series), distro (the distro's default: its security updates only) or false (nothing automatic; `trellis server update` installs what all would)."
+        },
+        "commands": {
+          "description": "Escape hatch: shell commands run as root, last, re-run when run, env or a watched file (on) changes. Files go in server/files/.",
+          "items": {
+            "$ref": "#/$defs/Command"
+          },
+          "type": "array"
+        },
+        "fail2ban": {
+          "$ref": "#/$defs/Fail2ban",
+          "description": "WordPress fail2ban jails (sshd's is always on)."
+        },
+        "firewall": {
+          "$ref": "#/$defs/Firewall",
+          "description": "Ports to open beyond SSH (ssh.allow_from), 80 and 443."
+        },
+        "mail": {
+          "$ref": "#/$defs/Mail",
+          "description": "SMTP relay for outgoing mail (msmtp)."
+        },
+        "mariadb": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "description": "MariaDB [mysqld] settings (e.g. innodb_buffer_pool_size: 512M).",
+          "type": "object"
+        },
+        "os": {
+          "description": "The server's operating system (default ubuntu-24.04). Plans refuse to run on a server with a different OS.",
+          "enum": [
+            "ubuntu-24.04",
+            "ubuntu-26.04",
+            "debian-13"
+          ],
+          "type": "string"
+        },
+        "packages": {
+          "description": "Extra apt packages to install.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "php": {
+          "$ref": "#/$defs/PHP",
+          "description": "PHP version, php.ini settings and PHP-FPM pool settings."
+        },
+        "ssh": {
+          "$ref": "#/$defs/SSH",
+          "description": "Who can reach SSH."
+        },
+        "swap": {
+          "anyOf": [
+            {
+              "const": false
+            },
+            {
+              "pattern": "^(auto|[1-9][0-9]*[MG])$",
+              "type": "string"
+            }
+          ],
+          "description": "auto (a swapfile of min(RAM, 2G) if the server has no swap), a size like 1G, or false."
+        },
+        "timezone": {
+          "description": "IANA time zone, e.g. Etc/UTC or America/Toronto.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Site": {
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "description": "Branch deployed by default (default main).",
+          "type": "string"
+        },
+        "cache": {
+          "description": "nginx full-page cache (FastCGI; default false).",
+          "type": "boolean"
+        },
+        "db": {
+          "$ref": "#/$defs/SiteDB",
+          "description": "Database name and user (default \u003csite\u003e_\u003cenv\u003e and \u003csite\u003e)."
+        },
+        "deploy": {
+          "$ref": "#/$defs/SiteDeploy",
+          "description": "Deploy settings."
+        },
+        "domain": {
+          "description": "Canonical domain.",
+          "type": "string"
+        },
+        "env": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "description": "Extra .env variables (values may be secret:\u003cpath\u003e).",
+          "type": "object"
+        },
+        "https": {
+          "description": "HTTPS (default true: an automatic Let's Encrypt certificate, self-signed in development). false serves plain HTTP; self-signed; or the site's own certificate: {certificate: file:\u003cpath\u003e, key: secret:\u003cpath\u003e}.",
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "const": "self-signed"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "certificate": {
+                  "description": "PEM certificate (with intermediates) in the project: file:\u003cpath\u003e.",
+                  "pattern": "^file:",
+                  "type": "string"
+                },
+                "key": {
+                  "description": "Private key: secret:\u003cpath\u003e.",
+                  "pattern": "^secret:",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "certificate",
+                "key"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "multisite": {
+          "description": "false (default), true (subdirectories), subdomains or subdirectories.",
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "enum": [
+                "subdomains",
+                "subdirectories"
+              ]
+            }
+          ]
+        },
+        "object_cache": {
+          "anyOf": [
+            {
+              "const": false
+            },
+            {
+              "enum": [
+                "redis",
+                "memcached"
+              ],
+              "type": "string"
+            }
+          ],
+          "description": "redis, memcached or false (default)."
+        },
+        "php": {
+          "$ref": "#/$defs/SitePHP",
+          "description": "Per-site php.ini and PHP-FPM settings (the site's pool)."
+        },
+        "redirects": {
+          "description": "Domains redirected to the canonical domain.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "repo": {
+          "description": "The site's git URL, for cloning it to source (deploys don't need it).",
+          "type": "string"
+        },
+        "source": {
+          "description": "The site's Bedrock directory in a local git clone, relative to trellis.yml (default .., the site that holds this trellis/ directory); it may be a subdirectory of the clone. Deploys build from it (in CI, from the workflow's checkout) and leave this directory out of releases.",
+          "type": "string"
+        },
+        "type": {
+          "description": "What the site is, which decides what the server runs for it and how it deploys: wordpress (default).",
+          "enum": [
+            "wordpress"
+          ],
+          "type": "string"
+        },
+        "writable": {
+          "description": "Release paths shared between releases (default [web/app/uploads]).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "xmlrpc": {
+          "description": "Allow xmlrpc.php (default false: blocked).",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "SiteDB": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Database name (default \u003csite\u003e_\u003cenv\u003e).",
+          "type": "string"
+        },
+        "user": {
+          "description": "Database user (default \u003csite\u003e).",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "SiteDeploy": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "description": "One line of shell run on the server as web, in current, after the switch. Or file:\u003cpath\u003e, a script in the project.",
+          "type": "string"
+        },
+        "build": {
+          "description": "One line of shell run locally (or in CI) in the build directory, after the site type's own build (WordPress: composer install). Or file:\u003cpath\u003e, a script in the project.",
+          "type": "string"
+        },
+        "done": {
+          "description": "One line of shell run locally once the server has switched. Or file:\u003cpath\u003e, a script in the project.",
+          "type": "string"
+        },
+        "exclude": {
+          "description": "Paths kept out of the release: a pattern without a slash matches names (*.map), one with a slash matches from the release root.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "keep": {
+          "description": "Releases kept on the server (default 5).",
+          "type": "integer"
+        },
+        "release": {
+          "description": "One line of shell run on the server as web, in the new release, before it goes live; a failure stops the deploy. Or file:\u003cpath\u003e, a script in the project.",
+          "type": "string"
+        },
+        "update_db": {
+          "description": "Run wp core update-db after the switch (default true).",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "SitePHP": {
+      "additionalProperties": false,
+      "properties": {
+        "fpm": {
+          "$ref": "#/$defs/FPM",
+          "description": "PHP-FPM settings for this site's pool; unset fields come from the server's php.fpm."
+        },
+        "ini": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "description": "php.ini settings for this site's PHP-FPM pool.",
+          "type": "object"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "https://raw.githubusercontent.com/roots/trellis-cli/rewrite/internal/config/trellis.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Trellis project config: server settings, access, sites and environments. Merge rule: each environment overrides the top level (server, access, sites.\u003cname\u003e); maps merge, lists replace, null removes. Values like `secret:\u003cpath\u003e` come from secrets/\u003cenv\u003e.yml(.age).",
+  "properties": {
+    "access": {
+      "$ref": "#/$defs/Access",
+      "description": "Who can log in and decrypt secrets, for every environment."
+    },
+    "environments": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Environment"
+      },
+      "description": "Environments, e.g. development, staging, production. One server each.",
+      "type": "object"
+    },
+    "server": {
+      "$ref": "#/$defs/Server",
+      "description": "Server settings for every environment (each environment's server overrides them)."
+    },
+    "sites": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Site"
+      },
+      "description": "Sites, keyed by name (usually the domain). Environments override per site.",
+      "propertyNames": {
+        "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"
+      },
+      "type": "object"
+    },
+    "version": {
+      "description": "Config format version. Must be 1.",
+      "enum": [
+        1
+      ],
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "title": "trellis.yml",
+  "type": "object"
+}
