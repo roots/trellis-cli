@@ -1,6 +1,9 @@
 # Rewriting trellis-cli
 
-Status: plan, nothing built yet. This rebuilds trellis-cli around
+Status: in progress on the `rewrite` branch, which started from an empty
+tree. Nothing is kept by default: code from `master` (1.x) or
+`converge-engine` (the converge prototype) is copied in only where it fits
+this plan, and reshaped as it's copied. This rebuilds trellis-cli around
 `trellis.yml` and the converge engine, and removes everything Ansible.
 Site types other than WordPress are in STACKS.md.
 
@@ -147,7 +150,7 @@ internal/cli/         root, help templates, resolver, completion, one file per c
 internal/ops/         use cases
 internal/app/         Factory, IO streams, prompts, confirmation, errors, exit codes
 internal/config, compile, manifest, lock, engine, agent, release, state, host,
-         templates, fingerprint, project, secrets, deploy, remote   (from pkg/converge)
+         templates, project, secrets, deploy, remote   (from converge-engine)
 internal/stack/       site type interfaces; php/, wordpress/, static/, service/
 internal/stacks/      type name → stack (STACKS.md)
 internal/yamledit/
@@ -162,11 +165,16 @@ test/e2e/             fresh-VM scripts
 `internal/` because nothing outside the repository imports this code. The
 move also drops "converge" from every name.
 
-## Part 2: What existing code to keep
+## Part 2: What to copy in
 
-| Today | Lines | Fate |
+The tree starts empty. This is what's worth copying from `converge-engine`
+(the engine) or `master` (1.x), adapted as it comes in: no "converge"
+naming, site types (STACKS.md), the generic release spec and explicit
+deploy commands.
+
+| Source | Lines | Fate |
 |---|---|---|
-| `pkg/converge/*` | 10.5k | **Keep**: move to `internal/` and rename |
+| `pkg/converge/*` | 10.5k | **Copy package by package** into `internal/`, reshaped for stacks |
 | `cmd/converge*.go` | 1.4k | **Port** to the new commands: connection setup, the plan/apply flow, secrets |
 | `pkg/lima`, `pkg/vm` | | **Adapt** for `up`/`down`. Keep the config template, instance state from `limactl`, port finder, vz/qemu choice, and the hosts file with its sudoers rule. Remove the Ansible inventory and the dependency on the Ansible project model (`trellis.Trellis`) |
 | `pkg/trust` | | **Keep** the macOS, Linux and NSS stores and the revocation state. Point it at the dev CA instead of Ansible's paths |
@@ -196,12 +204,14 @@ is in. So can the new site types (STACKS.md steps 4–6).
 
 ### Phase 0: Foundation (large)
 
-- Two mechanical commits first: one deletes the Ansible-era code, the other
-  moves `pkg/converge` to `internal/`.
-- Split the core into stacks: STACKS.md steps 1–3, with WordPress as the
-  only type. The golden manifests stay unchanged, and the agent moves to
-  protocol 5. This comes before the commands, so they're built on stack
-  hooks from the start.
+- Start from an empty tree (done).
+- Bring the engine in from the pure core outward, each package with its
+  tests: config, manifest, templates, lock, secrets, then compile built on
+  stacks from the start (STACKS.md steps 1–3, WordPress as the only type),
+  then the server side (host, engine, agent, release with the generic
+  spec), then remote, project and deploy. Converge's golden manifests are
+  copied too: the new compiler must reproduce them, apart from reviewed
+  changes.
 - Build the command layer from Part 1: Factory, output, errors and exit
   codes, the type-aware resolver, confirmation, help templates,
   completion, update notifier and plugins.
