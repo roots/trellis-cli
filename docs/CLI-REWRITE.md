@@ -5,6 +5,12 @@ tree. Nothing is kept by default: code from `master` (1.x) or
 `converge-engine` (the converge prototype) is copied in only where it fits
 this plan, and reshaped as it's copied. This rebuilds trellis-cli around
 `trellis.yml` and the converge engine, and removes everything Ansible.
+
+Built so far (phase 0): the engine packages copied in and reshaped
+(config, compile on site types, the agent and a generic release, deploy
+with explicit commands, a remote session that returns results), and the
+CLI kernel with exec, deploy, rollback, plan, apply, server update, check,
+show, secrets, lock and eject.
 Site types other than WordPress are in STACKS.md.
 
 ## Starting assumptions
