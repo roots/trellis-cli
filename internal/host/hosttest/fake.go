@@ -241,6 +241,11 @@ func (f *Fake) Run(_ context.Context, c host.Cmd) ([]byte, error) {
 		}
 		f.Upgradable = left
 		return nil, nil
+	case "find": // the engine's fingerprint of apt's and dpkg's state
+		if slices.Contains(argv, "/var/lib/dpkg") {
+			return f.aptState(), nil
+		}
+		return nil, nil
 	case "dpkg-query":
 		return f.dpkgQuery(argv), nil
 	case "apt-get":
@@ -258,6 +263,24 @@ func (f *Fake) Run(_ context.Context, c host.Cmd) ([]byte, error) {
 	}
 	// Checks, sysusers, tmpfiles, visudo, timedatectl, sh: succeed.
 	return nil, nil
+}
+
+// aptState stands in for find's listing of /etc/apt, /var/lib/apt and
+// /var/lib/dpkg: it changes whenever what apt would upgrade could.
+func (f *Fake) aptState() []byte {
+	var b strings.Builder
+	for _, p := range slices.Sorted(maps.Keys(f.Files)) {
+		if strings.HasPrefix(p, "/etc/apt/") {
+			sum := sha256.Sum256(f.Files[p].Data)
+			fmt.Fprintf(&b, "%s %s\n", p, hex.EncodeToString(sum[:8]))
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(f.Packages)) {
+		fmt.Fprintf(&b, "/var/lib/dpkg/status %s %s\n", name, f.Packages[name])
+	}
+	fmt.Fprintf(&b, "/var/lib/apt/lists %s\n", strings.Join(f.Upgradable, ","))
+	fmt.Fprintf(&b, "/var/lib/dpkg/held %s\n", strings.Join(f.Held, ","))
+	return []byte(b.String())
 }
 
 func (f *Fake) dpkgQuery(argv []string) []byte {

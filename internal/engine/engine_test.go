@@ -152,16 +152,63 @@ func TestNoopRunIsConstantCost(t *testing.T) {
 	m := compileEnv(t, "full", "production", nil)
 	h := newFake()
 	converge(t, h, m)
+	plan(t, h, m) // the apply installed packages: this one simulates an upgrade again
 	h.ResetLog()
 
 	p, _ := plan(t, h, m)
 	if !p.Empty() {
 		t.Fatalf("not empty:\n%s", describe(p))
 	}
-	// One dpkg-query, one simulated upgrade, one systemctl show, two DB
-	// queries: regardless of how many resources the manifest has.
-	if len(h.Log) != 5 {
+	// One dpkg-query, one fingerprint of apt's state, one systemctl show,
+	// two DB queries: regardless of how many resources the manifest has.
+	// No simulated upgrade: apt's state hasn't changed since the last one.
+	if len(h.Log) != 5 || len(h.Commands("apt-get dist-upgrade")) != 0 {
 		t.Errorf("observe ran %d commands:\n%s", len(h.Log), strings.Join(h.Log, "\n"))
+	}
+}
+
+// The waiting-updates check is kept until apt's or dpkg's state changes.
+func TestWaitingUpdatesAreCached(t *testing.T) {
+	m := compileEnv(t, "minimal", "production", nil)
+	h := newFake()
+	converge(t, h, m)
+	simulations := func() int { return len(h.Commands("apt-get dist-upgrade")) }
+	waiting := func(p *engine.Plan) string { return strings.Join(p.Upgradable, " ") }
+
+	h.ResetLog()
+	plan(t, h, m)
+	plan(t, h, m)
+	if simulations() != 1 {
+		t.Fatalf("two plans of an unchanged server simulated %d upgrades", simulations())
+	}
+
+	for name, change := range map[string]func(){
+		"new package lists":   func() { h.Upgradable = []string{"nginx"} },
+		"a package installed": func() { h.Packages["nginx"] = "9.9" },
+		"a new apt source": func() {
+			h.Files["/etc/apt/sources.list.d/extra.sources"] = &hosttest.File{Data: []byte("Types: deb"), Mode: 0o644, Owner: "root", Group: "root"}
+		},
+		"a corrupt cache": func() { h.Files[engine.UpgradableCachePath].Data = []byte("{") },
+	} {
+		h.ResetLog()
+		change()
+		p, _ := plan(t, h, m)
+		if simulations() != 1 {
+			t.Errorf("%s: %d simulated upgrades, want 1", name, simulations())
+		}
+		h.ResetLog()
+		if again, _ := plan(t, h, m); simulations() != 0 || waiting(again) != waiting(p) {
+			t.Errorf("%s: the next plan simulated %d upgrades and found %q (first %q)", name, simulations(), waiting(again), waiting(p))
+		}
+	}
+
+	// Without a fingerprint, nothing is cached: every plan simulates.
+	h.Fail["find "] = "find: unsupported option"
+	h.ResetLog()
+	plan(t, h, m)
+	plan(t, h, m)
+	if simulations() != 2 {
+		t.Errorf("without a fingerprint: %d simulated upgrades, want 2", simulations())
 	}
 }
 

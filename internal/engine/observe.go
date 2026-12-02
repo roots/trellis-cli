@@ -37,7 +37,9 @@ func LoadGeneration(h host.Host) (*state.Generation, error) {
 // Observe collects the state of every resource in desired and in the
 // previous generation (so pruning decisions are based on reality too).
 // It issues a constant number of commands regardless of manifest size:
-// one dpkg-query, one systemctl show, and two queries per database server.
+// one dpkg-query, one systemctl show, two queries per database server, and
+// a fingerprint of apt's state (plus a simulated upgrade when that
+// changed).
 func Observe(ctx context.Context, h host.Host, desired *manifest.Manifest) (*state.Observed, error) {
 	prev, err := LoadGeneration(h)
 	if err != nil {
@@ -97,10 +99,8 @@ func Observe(ctx context.Context, h host.Host, desired *manifest.Manifest) (*sta
 		// reports the rest, so the output is parsed regardless.
 		out, _ := h.Run(ctx, dpkgQueryCmd(slices.Sorted(maps.Keys(pkgs))))
 		obs.Packages = parseDpkg(out)
-		// Only reported, so a failure just means nothing to report.
-		if out, err := h.Run(ctx, upgradableCmd); err == nil {
-			obs.Upgradable = parseUpgradable(out)
-		}
+		obs.Upgradable = upgradable(ctx, h) // only reported
+
 	}
 
 	if len(units) > 0 {
