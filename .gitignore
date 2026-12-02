@@ -1,3 +1,7 @@
-trellis-cli
-dist
-tmp
+/trellis
+/trellis-cli
+/dist/
+/tmp/
+/internal/agentbin/files/*
+!/internal/agentbin/files/.gitkeep
+.DS_Store

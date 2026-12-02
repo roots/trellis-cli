@@ -1,7 +1,0 @@
-default ansible_host=127.0.0.1 ansible_port={{ .SshLocalPort }} ansible_user={{ .Username }} ansible_ssh_common_args='-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'
-
-[development]
-default
-
-[web]
-default

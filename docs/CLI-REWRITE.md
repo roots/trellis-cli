@@ -1,0 +1,366 @@
+# Rewriting trellis-cli
+
+Status: plan, nothing built yet. This rebuilds trellis-cli around
+`trellis.yml` and the converge engine, and removes everything Ansible.
+Site types other than WordPress are in STACKS.md.
+
+## Starting assumptions
+
+- **One binary.** It's called `trellis` and embeds `trellis-agent`,
+  released as trellis-cli **2.0**. Ansible projects stay on 1.x.
+- **The only Ansible-aware code in 2.x is one check.** If there's no
+  `trellis.yml` but an Ansible project is found, the CLI points to 1.x and
+  to the migration prompt.
+- **The CLI design's four open decisions take the proposals:**
+  environments as positional arguments, `server create` writes only
+  `host:` and `provider:`, generated secrets are created automatically,
+  and `up`/`status` come first.
+- **WordPress-first.** Other site types (`static`, `service`, later
+  `laravel`; see STACKS.md) can share servers with WordPress sites, but
+  they never change WordPress's commands or wording:
+  - `new` creates Bedrock sites only;
+  - `wp` is the only type-specific command;
+  - help and docs speak WordPress ("the database and uploads");
+  - anything else type-specific is a hook on the site's stack.
+
+The command set from the design, for reference:
+
+```
+trellis new | init
+trellis up | down | open | wp | db | logs | ssh       [env] [site]
+trellis exec <env> [site] -- <command>
+trellis pull <from> | sync <from> <to>
+trellis deploy | rollback | plan | apply              <env> [site]
+trellis status                                        [env]
+trellis server create | update | reboot | console | destroy   <env>
+trellis check | show | secrets | access | ci github | lock | eject
+```
+
+Every command that changes something shows a plan, asks, then applies
+(`--yes` skips the question). Dangerous actions on anything but
+development ask you to type the environment's name. `--json` and
+documented exit codes work everywhere. There is no `converge` namespace.
+
+`exec` is new since the design page. It runs a command in a site's current
+release, as web, with the site's env file, the way the site's own processes
+run. For admins that includes the app sandbox, through `systemd-run`
+(proposed; see STACKS.md). It's how other types run migrations or a console
+(`trellis exec production -- php artisan migrate`), and WordPress sites can
+use it too. `wp` is `exec` with `wp` in front.
+
+## Part 1: The design from scratch
+
+```
+cmd/trellis ── cli: parse, resolve env/site, confirm, render
+                 │
+               ops: use cases (Up, Deploy, Pull, CreateServer…) → typed results
+                 │
+   ┌─────────────┼───────────────────┬───────────────┬──────────────────┐
+ project       remote              devvm           integrations
+ find, load,   ssh session,        Lima, hosts,    providers, gh,
+ secrets,      agent protocol,     trust, dev CA   SQL apps, browser
+ yaml edits    uploads
+   │              │
+ config, compile, manifest, lock    agent → engine, release (on the server)
+ (pure, offline)
+```
+
+The engineering rules:
+
+1. **Pure core, side effects at the edges.** Compiling already works this
+   way. Use cases get their side effects through one Factory: local
+   processes, SSH, providers, GitHub, prompts and the clock. There's no
+   global state and no `init()` registration.
+2. **Commands stay thin.** A command parses its arguments, calls a use
+   case and renders the result. Every use case returns a typed result plus
+   next steps, and a renderer prints it for people or as JSON. Tests,
+   `--json` and coding agents all go through the same code.
+3. **One output model.**
+   - Results go to stdout.
+   - Progress, spinners and prompts go to stderr.
+   - It detects the terminal and honours `--no-color` and `NO_COLOR`.
+   - `--json` prints one document.
+4. **One error model.** A `UserError` carries a message and a fix. The exit
+   codes are documented:
+
+   | Code | Meaning |
+   |---|---|
+   | 0 | Success |
+   | 1 | Failure |
+   | 2 | Changes pending (`plan --exit-code`) |
+   | 3 | Confirmation needed: no terminal and no `--yes` |
+
+5. **One confirmation helper** with three levels: none, y/N, and typing the
+   environment's name.
+6. **One argument resolver** for `[env] [site] [args]`. Completion uses the
+   same resolver, reading `trellis.yml` without any network access.
+   - **It knows about site types.** Each command declares which sites it
+     applies to:
+     - `wp`: WordPress sites;
+     - `db`: sites with a database;
+     - `pull` and `sync`: sites with a database or writable paths;
+     - everything else: every site.
+   - **A site argument is needed only when more than one site fits.**
+     `trellis wp production` in a project with one WordPress site and one
+     static site needs no site name.
+   - **The errors name the type.** For example: `docs.example.com is a
+     static site; wp is for WordPress sites`.
+7. **One YAML editor that keeps comments and key order**, built on yaml.v3
+   nodes. Every command that writes `trellis.yml` goes through it: `new`,
+   `init`, `access`, `ci github` and `server create`.
+8. **Help text is product copy.** Templates match the design, every
+   `--help` has a golden test, and the docs pages are generated from the
+   same command tree.
+9. **Commands ask the stack, they never check for WordPress.** A use case
+   asks the site's stack (`internal/stack`, see STACKS.md) through small
+   optional interfaces:
+
+   | Interface | Used by |
+   |---|---|
+   | `DevServer` | `up` |
+   | `URLRewriter` | `pull`/`sync`: WordPress's search-replace |
+   | `LogSources` | `logs` |
+   | `Detector` | `init` |
+   | `Workflow` | `ci github` |
+
+   When a stack doesn't implement one, the command does the generic part
+   (for example, `logs` shows nginx) or says why it can't.
+
+**Framework: cobra.** The design needs:
+
+- nested commands;
+- global flags anywhere on the line;
+- grouped help;
+- commands like `wp` and `ssh` that pass arguments through unparsed;
+- completion of environment and site names.
+
+hashicorp/cli has no global flags or groups, and its completion library
+(posener/complete) is dated. Every command gets rewritten anyway, so
+switching costs little now.
+
+**Repository shape:**
+
+```
+cmd/trellis/          main: build the Factory, run the root command
+cmd/trellis-agent/    unchanged
+internal/cli/         root, help templates, resolver, completion, one file per command
+internal/ops/         use cases
+internal/app/         Factory, IO streams, prompts, confirmation, errors, exit codes
+internal/config, compile, manifest, lock, engine, agent, release, state, host,
+         templates, fingerprint, project, secrets, deploy, remote   (from pkg/converge)
+internal/stack/       site type interfaces; php/, wordpress/, static/, service/
+internal/stacks/      type name → stack (STACKS.md)
+internal/yamledit/
+internal/devvm/       lima, hosts, trust, devca
+internal/provider/    hetzner, digitalocean
+internal/github/      gh wrapper, release downloads
+internal/sqlapp/      TablePlus, Sequel Ace
+internal/selfupdate/  internal/plugin/
+test/e2e/             fresh-VM scripts
+```
+
+`internal/` because nothing outside the repository imports this code. The
+move also drops "converge" from every name.
+
+## Part 2: What existing code to keep
+
+| Today | Lines | Fate |
+|---|---|---|
+| `pkg/converge/*` | 10.5k | **Keep**: move to `internal/` and rename |
+| `cmd/converge*.go` | 1.4k | **Port** to the new commands: connection setup, the plan/apply flow, secrets |
+| `pkg/lima`, `pkg/vm` | | **Adapt** for `up`/`down`. Keep the config template, instance state from `limactl`, port finder, vz/qemu choice, and the hosts file with its sudoers rule. Remove the Ansible inventory and the dependency on the Ansible project model (`trellis.Trellis`) |
+| `pkg/trust` | | **Keep** the macOS, Linux and NSS stores and the revocation state. Point it at the dev CA instead of Ansible's paths |
+| `pkg/server` | | **Keep** Hetzner and DigitalOcean, including their DNS support. Add cloud-init user data, `DeleteServer` and a console URL (`Tags` already exists for labels) |
+| `pkg/db_opener` | | **Keep** |
+| `cmd/key_generate.go` | | **Reuse its logic** for `ci github`: the `gh` checks, deploy key and `gh secret set` |
+| `github/`, `update/`, `plugin/`, `app_paths/`, `cli_config/`, `command/`, spinner | 4.8k with the rows above | **Keep**. `command/`'s exec helper and `remote.Exec` become one interface. The plugin finder is ported to cobra |
+| `trellis/`, `pkg/ansible`, `pkg/doctor`, `digitalocean/` | 3.2k | **Delete** |
+| Other `cmd/*.go` | 7.3k | **Delete**. `logs`, `ssh`, `open`, `db`, `new` and `server create` are rewritten as small commands, reusing their flows |
+
+About 15k lines carry over: the engine plus the support packages. The new
+code is the command layer, the use cases and the features below.
+
+These aren't carried over:
+
+- Ansible's vars model, playbooks, Galaxy, Vault and virtualenv;
+- doctor-by-playbook (replaced by `status`);
+- wp-cli alias generation (replaced by `trellis wp <env>`);
+- `dot_env`, Valet, the droplet commands and the Xdebug tunnel. Xdebug
+  could come back later as a development setting.
+
+## Part 3: Phases
+
+Each phase lists what to build, the changes needed on the server side, and
+when it counts as done. Phases 1, 2 and 3 can run in parallel once phase 0
+is in. So can the new site types (STACKS.md steps 4–6).
+
+### Phase 0: Foundation (large)
+
+- Two mechanical commits first: one deletes the Ansible-era code, the other
+  moves `pkg/converge` to `internal/`.
+- Split the core into stacks: STACKS.md steps 1–3, with WordPress as the
+  only type. The golden manifests stay unchanged, and the agent moves to
+  protocol 5. This comes before the commands, so they're built on stack
+  hooks from the start.
+- Build the command layer from Part 1: Factory, output, errors and exit
+  codes, the type-aware resolver, confirmation, help templates,
+  completion, update notifier and plugins.
+- Port today's commands to their new names:
+  - `plan` and `apply`: several environments connect in parallel, with one
+    plan each and one question;
+  - `deploy`, `rollback`, `show`, `check`, `lock`, `eject`, `secrets`,
+    `server update`;
+  - `--host` and `--lima` become hidden overrides.
+- Add `exec`.
+- Add the Ansible project check.
+
+*Done when* everything converge does today works under the new names, with
+golden help and JSON tests, and the fresh-VM scripts pass.
+
+### Phase 1: Development loop (large)
+
+`up`, `down`, `open`, `wp`, `logs`, `ssh`, `db`.
+
+- `up`:
+  - creates or starts the VM with the site mounted;
+  - adds hosts entries and trusts the dev CA;
+  - applies development, and skips the apply when the plan is empty.
+- `wp`, `ssh` and `logs` share the SSH session code with `apply` and pass
+  the terminal through. `logs` merges nginx (per site), PHP-FPM and WP-Cron
+  with prefixes.
+- `db` opens an SSH tunnel to your SQL app; `--shell` gives a mysql prompt
+  instead.
+- **Server side:**
+  - development serves the site from the mount instead of releases;
+  - `.env` is written into the mount (Bedrock's `.gitignore` already
+    ignores it);
+  - Mailpit catches mail;
+  - certificates come from the dev CA.
+- How development serves a site is the stack's `DevServer`. The items
+  above are WordPress's. `static` serves its root from the mount, and
+  `service` runs its `run:` from the mount.
+
+*Done when* a teammate clones a project, runs `trellis up`, and gets a
+trusted https://example.test where edits show up live.
+
+### Phase 2: Status (medium)
+
+`status [env]` runs across environments in parallel, and bare `trellis`
+shows it for every environment.
+
+- Locally, it checks DNS, and certificates show as pending rather than
+  failed until DNS points at the server.
+- **Server side:** a read-only status request reports:
+  - releases per site and the last deploy;
+  - the last apply;
+  - pending updates and whether a reboot is needed;
+  - certificate expiry, failed units and disk use.
+
+  Plan and upgrade already observe most of this.
+
+*Done when* one screen answers "is production OK?"
+
+### Phase 3: Project lifecycle (medium)
+
+- `yamledit`.
+- `new` downloads Bedrock's GitHub release (through `github/`), writes the
+  `trellis/` skeleton and runs `git init`.
+- `init` detects an existing Bedrock site through the stacks' `Detector`.
+  Anything else gets a question about the type.
+- SSH key detection (`ssh -G`, `ssh-add -L`), parked until now, lands here.
+- `access add`, `access remove` and `access list` re-encrypt the secrets.
+  `github:<user>` keys are fetched once and saved under `keys/`, so
+  compiling stays offline.
+- Generated secrets are created the first time they're needed.
+
+*Done when* `trellis new` followed by `trellis up` works from nothing, and
+adding a teammate is one command.
+
+### Phase 4: Content (large)
+
+`pull` and `sync`.
+
+- **Server side:**
+  - database export and import requests, streamed, with the export taken
+    as one transaction;
+  - a backup before every import, with the restore command printed;
+  - `rsync` in the base packages.
+- The database streams through your machine, so servers never need access
+  to each other. Uploads go over rsync on the same SSH connection.
+- `wp search-replace` uses the domains from `trellis.yml` and handles
+  multisite. It's WordPress's `URLRewriter`. Other types copy their
+  database (if any) and writable paths, and nothing else.
+- Any target other than development asks you to type its name.
+
+*Done when* pulling a multisite from production gives correct URLs, and an
+interrupted `sync` leaves the target restorable.
+
+### Phase 5: CI (small to medium)
+
+`ci github`:
+
+- generates the deploy key;
+- commits host keys to `trellis/known_hosts`;
+- sets the secret with `gh` after asking;
+- writes the workflow, which comes from the stack's `Workflow`: PHP and
+  Composer for WordPress, a build step to fill in for `static` and
+  `service`;
+- reminds you to apply.
+
+setup-trellis-cli needs a v2 that installs 2.x without Python or Ansible.
+
+*Done when* a push deploys from GitHub Actions with a single secret.
+
+### Phase 6: Servers (medium)
+
+`server create`, `reboot`, `console`, `destroy`.
+
+- Cloud-init installs `access.admins` keys for root, so the provider's key
+  never needs replacing.
+- Provider labels (project and environment) find the server again later.
+- `create` runs in order:
+  1. creates the server;
+  2. writes `host:` and `provider:` into `trellis.yml`;
+  3. waits for SSH;
+  4. applies, then installs waiting updates;
+  5. sets up DNS: it creates the records when the provider hosts the zone,
+     and prints them otherwise.
+- `destroy` asks you to type the environment's name.
+
+### Phase 7: Release
+
+- Docs generated from the command tree.
+- The migration prompt for Ansible projects.
+- goreleaser, Homebrew and `scripts/get`, which already exist.
+- A 1.x maintenance branch.
+
+## Part 4: Engineering practices
+
+- **Tests:**
+  - **Unit tests** for the pure packages, which already exist.
+  - **Command tests** with a fake Factory, checking stdout, JSON and exit
+    codes. They use the fake SSH from the remote tests, a fake provider
+    and a fake `gh`.
+  - **Golden tests** for every `--help`.
+  - **End-to-end tests:** the fresh-VM scripts become `test/e2e/`, run
+    nightly on a Linux runner with KVM across ubuntu-24.04, ubuntu-26.04
+    and debian-13. That covers the open CI VM-matrix item.
+- **JSON output is an API.** It has a version field and documentation, is
+  golden-tested, and only breaks in major versions.
+- **Agent protocol.** Each new server request (status, database export and
+  import) bumps the protocol, and a version mismatch gives a clear message.
+- **Platforms.** macOS and Linux; WSL counts as Linux.
+
+## Decisions needed
+
+1. **Framework:** cobra (recommended) or keep hashicorp/cli.
+2. **Release:** 2.0 with 1.x maintained for Ansible projects, and for how
+   long.
+3. **Development HTTPS:** one local CA per machine (recommended: trust it
+   once and every project's certificates work), or trusting each site's
+   self-signed certificate the way `pkg/trust` does today.
+4. **Development code:** mount the site as `current` and run Composer on
+   the host (recommended, since Bedrock developers already have it), or run
+   Composer in the VM.
+5. **`trellis/known_hosts` in git:** host keys aren't secret, and
+   committing them gives everyone strict host key checking, not only CI.

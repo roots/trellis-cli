@@ -1,5 +1,0 @@
-[development]
-192.168.50.5 ansible_connection=local
-
-[web]
-192.168.50.5 ansible_connection=local
