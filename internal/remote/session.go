@@ -1,0 +1,174 @@
+package remote
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/roots/trellis-cli/v2/internal/agent"
+	"github.com/roots/trellis-cli/v2/internal/config"
+	"github.com/roots/trellis-cli/v2/internal/engine"
+	"github.com/roots/trellis-cli/v2/internal/manifest"
+	"github.com/roots/trellis-cli/v2/internal/release"
+)
+
+// Server is an environment's server, logged in to with its agent
+// installed.
+type Server struct {
+	// Name is the server for output: its host, with the environment's name
+	// when they differ (a development VM).
+	Name   string
+	Target Target
+	Binary Binary
+}
+
+// Session talks to environments' servers. It returns what the agent
+// reports and never prints: progress goes to the callbacks callers pass.
+type Session struct {
+	SSH *SSH
+	// FindBinary returns the agent binary for a server architecture.
+	FindBinary func(arch string) (Binary, error)
+	// Host and Port override the environment's address (e.g. a local VM).
+	Host string
+	Port int
+	// User logs in: root to provision, web to deploy, or another user
+	// with passwordless sudo (a Lima VM's).
+	User string
+	// RunAs runs the agent as this user instead of root: deploys and
+	// rollbacks run as web.
+	RunAs string
+}
+
+// Connect logs in to env's server, checks how to get root, and makes sure
+// the agent is installed.
+func (s *Session) Connect(ctx context.Context, env *config.Environment) (*Server, error) {
+	host, port := env.Host, env.Port
+	if s.Host != "" {
+		host = s.Host
+	}
+	if s.Port != 0 {
+		port = s.Port
+	}
+	if host == "" {
+		return nil, fmt.Errorf("environment %s has no host", env.Name)
+	}
+	srv := &Server{Name: env.ServerName()}
+	if srv.Name != host {
+		srv.Name += " " + host
+	}
+	t, err := s.SSH.Connect(ctx, host, port, s.User)
+	if err != nil {
+		return nil, err
+	}
+	t.RunAs = s.RunAs
+	if t.User != t.RunAs && t.User != "root" {
+		if err := s.SSH.CheckSudo(ctx, t); err != nil {
+			return nil, err
+		}
+	}
+	srv.Target = t
+	arch, err := s.SSH.Arch(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	if srv.Binary, err = s.FindBinary(arch); err != nil {
+		return nil, err
+	}
+	if err := s.SSH.EnsureAgent(ctx, t, srv.Binary); err != nil {
+		return nil, err
+	}
+	return srv, nil
+}
+
+// call runs one agent request. Events go to onEvent (if set); the result
+// message goes to onResult.
+func (s *Session) call(ctx context.Context, srv *Server, req agent.Request, onEvent func(engine.Event), onResult func(agent.Message)) error {
+	err := s.SSH.Call(ctx, srv.Target, srv.Binary, req, func(m agent.Message) {
+		switch m.Type {
+		case "event":
+			if onEvent != nil && m.Event != nil {
+				onEvent(*m.Event)
+			}
+		case "plan", "result":
+			onResult(m)
+		}
+	})
+	if err != nil {
+		return fmt.Errorf("%s: %w", srv.Name, err)
+	}
+	return nil
+}
+
+// Plan asks the agent what applying m would change.
+func (s *Session) Plan(ctx context.Context, srv *Server, m *manifest.Manifest) (*engine.Plan, error) {
+	var plan *engine.Plan
+	err := s.call(ctx, srv, agent.Request{Mode: agent.ModePlan, Manifest: m}, nil, func(msg agent.Message) {
+		if msg.Plan != nil {
+			plan = msg.Plan
+		}
+	})
+	if err == nil && plan == nil {
+		err = fmt.Errorf("%s: the agent returned no plan", srv.Name)
+	}
+	return plan, err
+}
+
+// Apply applies m. The agent refuses unless its plan is the one approved
+// (expect is its hash): the server changed in between.
+func (s *Session) Apply(ctx context.Context, srv *Server, m *manifest.Manifest, expect string, onEvent func(engine.Event)) (*engine.Result, error) {
+	if expect == "" {
+		return nil, errors.New("apply needs the hash of the approved plan")
+	}
+	var res *engine.Result
+	err := s.call(ctx, srv, agent.Request{Mode: agent.ModeApply, Manifest: m, Expect: expect}, onEvent, func(msg agent.Message) {
+		res = msg.Result
+	})
+	if err == nil && res == nil {
+		err = fmt.Errorf("%s: the agent returned no result", srv.Name)
+	}
+	return res, err
+}
+
+// Upgrade runs unattended-upgrades on the server now.
+func (s *Session) Upgrade(ctx context.Context, srv *Server, m *manifest.Manifest, onEvent func(engine.Event)) (*engine.UpgradeResult, error) {
+	var res *engine.UpgradeResult
+	err := s.call(ctx, srv, agent.Request{Mode: agent.ModeUpgrade, Manifest: m}, onEvent, func(msg agent.Message) {
+		res = msg.Upgrade
+	})
+	if err == nil && res == nil {
+		err = fmt.Errorf("%s: the agent returned no result", srv.Name)
+	}
+	return res, err
+}
+
+// Artifact is a built release to upload.
+type Artifact struct {
+	Data   []byte
+	SHA256 string
+	Path   string // content-addressed path on the server
+}
+
+// Deploy uploads art (unless the server has it) and activates spec.
+func (s *Session) Deploy(ctx context.Context, srv *Server, art Artifact, spec release.Spec, onEvent func(engine.Event)) (*agent.ReleaseResult, error) {
+	if err := s.SSH.Upload(ctx, srv.Target, art.Data, art.SHA256, art.Path); err != nil {
+		return nil, fmt.Errorf("%s: upload: %w", srv.Name, err)
+	}
+	return s.release(ctx, srv, agent.Request{Mode: agent.ModeDeploy, Deploy: &spec}, onEvent)
+}
+
+// Rollback switches site back to its previous release, then reloads or
+// restarts units.
+func (s *Session) Rollback(ctx context.Context, srv *Server, site string, units []release.Unit, onEvent func(engine.Event)) (*agent.ReleaseResult, error) {
+	return s.release(ctx, srv, agent.Request{Mode: agent.ModeRollback, Rollback: &agent.RollbackRequest{Site: site, Units: units}}, onEvent)
+}
+
+func (s *Session) release(ctx context.Context, srv *Server, req agent.Request, onEvent func(engine.Event)) (*agent.ReleaseResult, error) {
+	var res *agent.ReleaseResult
+	err := s.call(ctx, srv, req, onEvent, func(msg agent.Message) {
+		res = msg.Release
+	})
+	if err == nil && res == nil {
+		err = fmt.Errorf("%s: the agent returned no result", srv.Name)
+	}
+	return res, err
+}
