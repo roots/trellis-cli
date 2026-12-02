@@ -1,0 +1,190 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/roots/trellis-cli/v2/internal/config"
+	"github.com/roots/trellis-cli/v2/internal/project"
+	"github.com/roots/trellis-cli/v2/internal/remote"
+	"github.com/roots/trellis-cli/v2/internal/secrets"
+)
+
+// Factory builds what commands need. It's the one place side effects come
+// from, so tests replace them here.
+type Factory struct {
+	IO      *IOStreams
+	Version string
+	// Dir is where to look for the project (-C), default the working
+	// directory.
+	Dir string
+	// Yes answers confirmations (--yes); JSON prints results as JSON.
+	Yes, JSON bool
+	// Conn overrides how servers are reached (hidden flags, for VMs).
+	Conn Connection
+
+	Getenv func(string) string
+	Now    func() time.Time
+	// Exec runs local processes (ssh, limactl).
+	Exec remote.Exec
+	// FindAgent returns the agent binary for a server architecture.
+	FindAgent func(arch string) (remote.Binary, error)
+
+	project *project.Project
+}
+
+// Connection overrides how servers are reached.
+type Connection struct {
+	Host       string   // an address instead of the environment's host
+	Lima       string   // a local Lima VM by name
+	User       string   // the SSH user
+	SSHOptions []string // extra ssh -o options
+}
+
+// New is the Factory for a real run.
+func New(version string) *Factory {
+	return &Factory{
+		IO:      System(),
+		Version: version,
+		Getenv:  os.Getenv,
+		Now:     time.Now,
+		Exec:    remote.OSExec{},
+		FindAgent: func(arch string) (remote.Binary, error) {
+			return remote.FindBinary("", arch)
+		},
+	}
+}
+
+// CI reports whether this runs in CI (CI=true, as GitHub Actions sets).
+func (f *Factory) CI() bool { return f.Getenv("CI") == "true" }
+
+// Project opens the project that holds Dir: the nearest trellis.yml, or
+// trellis/trellis.yml, from Dir up.
+func (f *Factory) Project() (*project.Project, error) {
+	if f.project != nil {
+		return f.project, nil
+	}
+	dir := f.Dir
+	if dir == "" {
+		dir = "."
+	}
+	p, err := project.Open(dir)
+	if err != nil {
+		if errors.Is(err, config.ErrNotFound) {
+			if root := findAnsibleProject(dir); root != "" {
+				return nil, &Error{Message: root + " is a Trellis project that uses Ansible, which this trellis doesn't support",
+					Hint: "use trellis-cli 1.x for it, or migrate it to trellis.yml (https://roots.io/trellis/docs/)", Err: err}
+			}
+			return nil, &Error{Message: err.Error(), Hint: "run trellis in a site with a trellis/ directory, or pass -C <dir>", Err: err}
+		}
+		return nil, err
+	}
+	f.project = p
+	return p, nil
+}
+
+// findAnsibleProject looks from dir up for Ansible Trellis: group_vars/
+// beside server.yml, in a directory itself or in its trellis/ next to
+// site/ (Ansible Trellis's layout; a lone trellis/ checkout isn't a
+// project).
+func findAnsibleProject(dir string) string {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
+	ansible := func(d string) bool {
+		return isDir(filepath.Join(d, "group_vars")) && isFile(filepath.Join(d, "server.yml"))
+	}
+	for {
+		if ansible(dir) {
+			return dir
+		}
+		if t := filepath.Join(dir, "trellis"); ansible(t) && isDir(filepath.Join(dir, "site")) {
+			return t
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
+func isDir(p string) bool  { fi, err := os.Stat(p); return err == nil && fi.IsDir() }
+func isFile(p string) bool { fi, err := os.Stat(p); return err == nil && !fi.IsDir() }
+
+// Keys finds your keys for decrypting secrets on first use: $TRELLIS_AGE_KEY
+// or $TRELLIS_AGE_KEY_FILE, your Trellis age key, then your SSH keys
+// (asking for a passphrase only for a key that can decrypt the file).
+func (f *Factory) Keys() secrets.Keys {
+	return secrets.DefaultKeySources(ConfigDir(), f.IO.ReadSecret).Keys()
+}
+
+// Compile resolves and compiles an environment, decrypting its secrets.
+func (f *Factory) Compile(env string) (*project.Compiled, error) {
+	p, err := f.Project()
+	if err != nil {
+		return nil, err
+	}
+	c, err := p.Compile(env, f.Version, f.Keys())
+	if err != nil {
+		return nil, err
+	}
+	if c.PlaintextSecrets != "" {
+		f.Warn("%s is not encrypted; run `trellis secrets rekey %s` before committing it", c.PlaintextSecrets, env)
+	}
+	return c, nil
+}
+
+// Warn prints a warning to stderr.
+func (f *Factory) Warn(format string, args ...any) {
+	fmt.Fprintf(f.IO.ErrOut, "warning: "+format+"\n", args...)
+}
+
+// Role is who a session logs in as.
+type Role int
+
+const (
+	// Admin provisions: root (or the environment's user) with an
+	// access.admins key.
+	Admin Role = iota
+	// Deployer deploys and rolls back: web with an access.deploy key, and
+	// reads no secrets.
+	Deployer
+)
+
+// Session connects to env's server as role, honouring Conn.
+func (f *Factory) Session(ctx context.Context, env *config.Environment, role Role) (*remote.Session, *remote.Server, error) {
+	user, runAs := "root", ""
+	if env.User != "" {
+		user = env.User
+	}
+	if role == Deployer {
+		user, runAs = "web", "web"
+	}
+	ssh := remote.NewSSH()
+	ssh.Exec = f.Exec
+	ssh.Options = append([]string{remote.HostKeyChecking(f.CI())}, f.Conn.SSHOptions...)
+	host, port := f.Conn.Host, 0
+	if f.Conn.Lima != "" {
+		vm, err := remote.Lima(ctx, ssh.Exec, f.Conn.Lima)
+		if err != nil {
+			return nil, nil, err
+		}
+		host, port, user = "127.0.0.1", vm.Port, vm.User
+		ssh.Options = append(vm.Options(), f.Conn.SSHOptions...)
+	}
+	if f.Conn.User != "" {
+		user = f.Conn.User
+	}
+	if host == "" && env.Host == "" {
+		return nil, nil, Errorf("environment %s has no host", env.Name).WithHint("set environments.%s.host in trellis.yml", env.Name)
+	}
+	s := &remote.Session{SSH: ssh, Host: host, Port: port, User: user, RunAs: runAs, FindBinary: f.FindAgent}
+	srv, err := s.Connect(ctx, env)
+	return s, srv, err
+}

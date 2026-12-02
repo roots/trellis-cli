@@ -1,0 +1,33 @@
+trellis: WordPress servers and deploys from one trellis.yml
+
+Usage: trellis <command> [environment] [site] [arguments] [options]
+
+Develop
+  exec <env> [site] -- <cmd> Run a command on a server, in the site's release, as web
+
+Ship
+  deploy <env> [site]        Build the site's branch and release it (--ref for another commit)
+  rollback <env> [site]      Switch back to the previous release
+  plan <env>...              Show what apply would change on servers
+  apply <env>...             Change servers to match trellis.yml (shows the plan, asks first)
+
+Servers
+  server update <env>        Install waiting package updates now
+
+Project
+  check [env]...             Check trellis.yml, secrets and keys without touching servers
+  show <env>                 Show everything Trellis will put on an environment's server
+  secrets <cmd> [env]        init, edit, set, get or keygen an environment's encrypted secrets
+  lock                       Update the versions pinned in trellis.lock
+  eject <template>           Copy a built-in config template into the project to customize it
+
+Environments are the names under `environments:` in trellis.yml. Commands
+that change a server always need one.
+
+Options
+  -C, --dir dir    Run as if trellis was started in dir
+      --json       Machine-readable output, for CI and agents
+      --no-color   Plain output
+  -y, --yes        Don't ask for confirmation (required without a terminal)
+
+Run `trellis <command> --help` for a command's details.

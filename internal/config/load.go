@@ -30,6 +30,9 @@ type Config struct {
 	doc  map[string]any
 }
 
+// ErrNotFound is Find's error when there's no trellis.yml.
+var ErrNotFound = errors.New(FileName + " not found in this directory, a " + Dir + "/ directory, or any directory above")
+
 // Find walks up from dir looking for trellis.yml, or trellis/trellis.yml
 // (from anywhere in the site), and returns its path.
 func Find(dir string) (string, error) {
@@ -45,7 +48,7 @@ func Find(dir string) (string, error) {
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", fmt.Errorf("%s not found in this directory, a %s/ directory, or any directory above", FileName, Dir)
+			return "", ErrNotFound
 		}
 		dir = parent
 	}

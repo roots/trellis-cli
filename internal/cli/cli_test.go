@@ -1,0 +1,260 @@
+package cli_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/roots/trellis-cli/v2/internal/app"
+	"github.com/roots/trellis-cli/v2/internal/cli"
+	"github.com/roots/trellis-cli/v2/internal/host/hosttest"
+	"github.com/roots/trellis-cli/v2/internal/remote"
+	"github.com/roots/trellis-cli/v2/internal/remote/remotetest"
+)
+
+var update = flag.Bool("update", false, "rewrite golden files")
+
+// env is a test run's world: a project, a fake server and captured output.
+type env struct {
+	t      *testing.T
+	dir    string // the project (trellis/)
+	ssh    *remotetest.FakeSSH
+	host   *hosttest.Fake
+	getenv map[string]string
+	tty    bool
+	stdin  string
+}
+
+// newEnv copies a test project into site/trellis/ of a temporary
+// directory, so the site is its parent (the default source).
+func newEnv(t *testing.T, project string) *env {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, "site", "trellis")
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join("..", "testdata", "projects", project))); err != nil {
+		t.Fatal(err)
+	}
+	h := hosttest.New()
+	return &env{t: t, dir: dir, host: h, ssh: remotetest.New(h, "root", "web"), getenv: map[string]string{}}
+}
+
+type run struct {
+	out, err string
+	code     int
+}
+
+func (e *env) run(args ...string) run {
+	e.t.Helper()
+	io, in, out, errOut := app.Test()
+	io.SetTTY(e.tty)
+	in.WriteString(e.stdin)
+	bin := remotetest.Binary(e.t)
+	f := &app.Factory{
+		IO: io, Version: "test",
+		Getenv:    func(k string) string { return e.getenv[k] },
+		Now:       func() time.Time { return time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC) },
+		Exec:      e.ssh,
+		FindAgent: func(string) (remote.Binary, error) { return bin, nil },
+	}
+	code := cli.Execute(f, append([]string{"-C", e.dir}, args...))
+	return run{out.String(), errOut.String(), code}
+}
+
+func (r run) want(t *testing.T, code int, contains ...string) {
+	t.Helper()
+	if r.code != code {
+		t.Fatalf("exit %d, want %d\nstdout:\n%s\nstderr:\n%s", r.code, code, r.out, r.err)
+	}
+	for _, c := range contains {
+		if !strings.Contains(r.out+r.err, c) {
+			t.Errorf("output lacks %q\nstdout:\n%s\nstderr:\n%s", c, r.out, r.err)
+		}
+	}
+}
+
+// TestHelp pins every command's help: it's product copy. Run
+// `go test ./internal/cli -update` after changing it, and review the diff.
+func TestHelp(t *testing.T) {
+	e := newEnv(t, "minimal")
+	for _, args := range [][]string{
+		{}, {"exec"}, {"deploy"}, {"rollback"}, {"plan"}, {"apply"}, {"server"}, {"server", "update"},
+		{"check"}, {"show"}, {"secrets"}, {"secrets", "set"}, {"lock"}, {"eject"},
+	} {
+		name := strings.Join(append([]string{"trellis"}, args...), "-")
+		t.Run(name, func(t *testing.T) {
+			r := e.run(append(args, "--help")...)
+			if r.code != 0 || r.err != "" {
+				t.Fatalf("exit %d: %s", r.code, r.err)
+			}
+			path := filepath.Join("testdata", "help", name+".golden")
+			if *update {
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(r.out), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("%v (run with -update)", err)
+			}
+			if r.out != string(want) {
+				t.Errorf("help differs from %s (run with -update and review):\n%s", path, r.out)
+			}
+		})
+	}
+}
+
+func TestCheck(t *testing.T) {
+	e := newEnv(t, "minimal")
+	e.run("check").want(t, 0, "✓ development", "✓ production", "warning: ")
+	r := e.run("check", "production", "--json")
+	r.want(t, 0)
+	var res struct {
+		Version      int  `json:"version"`
+		OK           bool `json:"ok"`
+		Environments []struct {
+			Environment string `json:"environment"`
+		} `json:"environments"`
+	}
+	if err := json.Unmarshal([]byte(r.out), &res); err != nil || res.Version != 1 || !res.OK || res.Environments[0].Environment != "production" {
+		t.Errorf("json: %v %+v\n%s", err, res, r.out)
+	}
+}
+
+func TestErrors(t *testing.T) {
+	e := newEnv(t, "minimal")
+	e.run("plan").want(t, 1, "Error: plan needs an environment", "usage: trellis plan <env>...")
+	e.run("deploy", "staging").want(t, 1, `there's no environment "staging"`, "environments: development, production")
+	e.run("deploy", "production", "shop.example.com").want(t, 1, `production has no site "shop.example.com"`, "sites: example.com")
+	e.run("plan", "production", "--bogus").want(t, 1, "unknown flag: --bogus", "see `trellis plan --help`")
+	e.run("exec", "production", "wp").want(t, 1, "exec needs a command after --")
+
+	ansible := t.TempDir()
+	for _, p := range []string{"trellis/group_vars/all", "site/web"} {
+		if err := os.MkdirAll(filepath.Join(ansible, p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(ansible, "trellis", "server.yml"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.dir = filepath.Join(ansible, "site", "web")
+	e.run("check").want(t, 1, "is a Trellis project that uses Ansible", "trellis-cli 1.x")
+}
+
+func TestPlanAndApply(t *testing.T) {
+	e := newEnv(t, "minimal")
+	e.run("plan", "production").want(t, 0, "production: 203.0.113.10", "Run `trellis apply production` to make these changes.")
+	e.run("plan", "production", "--exit-code").want(t, 2)
+
+	r := e.run("plan", "production", "--json")
+	r.want(t, 0)
+	var plan struct {
+		Version      int `json:"version"`
+		Environments []struct {
+			Server string          `json:"server"`
+			Plan   json.RawMessage `json:"plan"`
+		} `json:"environments"`
+	}
+	if err := json.Unmarshal([]byte(r.out), &plan); err != nil || plan.Version != 1 || plan.Environments[0].Server != "203.0.113.10" || len(plan.Environments[0].Plan) < 100 {
+		t.Fatalf("json: %v\n%s", err, r.out)
+	}
+
+	// No terminal and no --yes: it doesn't guess.
+	e.run("apply", "production").want(t, 3, "Apply these changes to production? (no terminal to ask in)", "pass --yes")
+	e.tty, e.stdin = true, "n\n"
+	e.run("apply", "production").want(t, 1)
+	if e.host.Packages["nginx"] != "" {
+		t.Fatal("applied after a no")
+	}
+	e.stdin = "y\n"
+	e.run("apply", "production").want(t, 0, "Apply these changes to production? [y/N]", "Applied production: generation 1 on 203.0.113.10.")
+	if e.host.Packages["nginx"] == "" || e.host.Packages["php8.4-fpm"] == "" {
+		t.Error("not applied")
+	}
+	e.tty = false
+	e.run("plan", "production", "--exit-code").want(t, 0, "No changes: servers match trellis.yml.")
+	e.run("apply", "production").want(t, 0, "No changes")
+}
+
+// git runs git in dir.
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+func TestDeployAndRollback(t *testing.T) {
+	e := newEnv(t, "minimal")
+	site := filepath.Dir(e.dir)
+	write := func(p, s string, mode os.FileMode) {
+		if err := os.WriteFile(p, []byte(s), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(site, "composer.json"), "{}", 0o644)
+	write(filepath.Join(site, "composer.lock"), "{}", 0o644)
+	git(t, site, "init", "-q", "-b", "main")
+	git(t, site, "add", ".")
+	git(t, site, "commit", "-qm", "init")
+	// A fake Composer on PATH: the WordPress build runs `composer install`.
+	bin := t.TempDir()
+	write(filepath.Join(bin, "composer"), "#!/bin/sh\nmkdir -p vendor && echo '<?php' > vendor/autoload.php\n", 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	r := e.run("deploy", "production")
+	r.want(t, 0, "Building example.com at main (", "Note: the clone has no git remote", "Deployed example.com to production: release 20261201120000-", "Undo with: trellis rollback production")
+	if len(e.host.Commands("tar -xzf /home/web/.cache/trellis/")) != 1 {
+		t.Error("release not unpacked")
+	}
+	for _, u := range e.ssh.AgentUsers {
+		if u != "web" {
+			t.Errorf("deploy ran the agent as %s", u)
+		}
+	}
+
+	e.host.Outputs = map[string]string{
+		"readlink /srv/www/example.com/current": "releases/20261201120000-bbbbbbb\n",
+		"ls -1 /srv/www/example.com/releases":   "20261130000000-aaaaaaa\n20261201120000-bbbbbbb\n",
+	}
+	r = e.run("rollback", "production", "--json")
+	r.want(t, 0, `"to": "20261130000000-aaaaaaa"`, `"version": 1`)
+	if len(e.host.Commands("sudo -n /usr/bin/systemctl reload php8.4-fpm.service")) < 2 {
+		t.Error("PHP-FPM not reloaded after the deploy and the rollback")
+	}
+}
+
+func TestShow(t *testing.T) {
+	e := newEnv(t, "minimal")
+	r := e.run("show", "production")
+	r.want(t, 0, "# server 203.0.113.10", "/etc/nginx/sites/example.com.conf")
+	r = e.run("show", "production", "--json")
+	r.want(t, 0, `"version": 1`, `"node": "203.0.113.10"`)
+	if strings.Contains(r.out, "DB_PASSWORD='") {
+		t.Error("show --json printed secrets")
+	}
+}
+
+func TestExec(t *testing.T) {
+	e := newEnv(t, "minimal")
+	e.run("exec", "production", "--", "wp", "plugin", "list", "--status=active")
+	last := e.ssh.Calls[len(e.ssh.Calls)-1]
+	if !strings.Contains(last, "cd '/srv/www/example.com/current' && runuser -u web -- 'wp' 'plugin' 'list' '--status=active'") {
+		t.Errorf("ran %s", last)
+	}
+}
+
+var _ = bytes.NewBuffer

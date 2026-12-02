@@ -1,0 +1,7 @@
+Usage: trellis server update <env> [options]
+
+Installs the package updates waiting on the environment's server now, as
+the nightly automatic updates would (and whatever auto_updates allows).
+
+Examples
+  trellis server update production

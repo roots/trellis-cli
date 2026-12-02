@@ -11,10 +11,11 @@ import (
 	"github.com/roots/trellis-cli/v2/internal/project"
 	"github.com/roots/trellis-cli/v2/internal/release"
 	"github.com/roots/trellis-cli/v2/internal/remote"
+	"github.com/roots/trellis-cli/v2/internal/remote/remotetest"
 )
 
 // session compiles project/env and connects a session to a fake server.
-func session(t *testing.T, name, env string, s *remote.Session, f *fakeSSH) (*project.Compiled, *remote.Server) {
+func session(t *testing.T, name, env string, s *remote.Session, f *remotetest.FakeSSH) (*project.Compiled, *remote.Server) {
 	t.Helper()
 	p, err := project.Open(filepath.Join("..", "testdata", "projects", name))
 	if err != nil {
@@ -24,7 +25,7 @@ func session(t *testing.T, name, env string, s *remote.Session, f *fakeSSH) (*pr
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := binary(t)
+	bin := remotetest.Binary(t)
 	s.SSH = &remote.SSH{Exec: f}
 	s.FindBinary = func(string) (remote.Binary, error) { return bin, nil }
 	srv, err := s.Connect(context.Background(), c.Env)
@@ -38,7 +39,7 @@ func TestSessionPlanApplyWithExternalDatabase(t *testing.T) {
 	ctx := context.Background()
 	h := hosttest.New()
 	h.Files["/etc/os-release"].Data = []byte("ID=debian\nVERSION_ID=\"13\"\n") // the fixture says os: debian-13
-	f := &fakeSSH{host: h, users: map[string]bool{"root": true}, installed: map[string]bool{}}
+	f := &remotetest.FakeSSH{Host: h, Users: map[string]bool{"root": true}, Installed: map[string]bool{}}
 	s := &remote.Session{User: "root"}
 	c, srv := session(t, "external-db", "production", s, f)
 	if srv.Target.User != "root" || srv.Target.Host != "198.51.100.7" {
@@ -80,7 +81,7 @@ func TestSessionPlanApplyWithExternalDatabase(t *testing.T) {
 }
 
 func TestHostOverride(t *testing.T) {
-	f := &fakeSSH{host: hosttest.New(), users: map[string]bool{"root": true}, installed: map[string]bool{}}
+	f := &remotetest.FakeSSH{Host: hosttest.New(), Users: map[string]bool{"root": true}, Installed: map[string]bool{}}
 	s := &remote.Session{User: "root", Host: "10.0.0.9", Port: 2222}
 	_, srv := session(t, "minimal", "production", s, f)
 	if srv.Target.Host != "10.0.0.9" || srv.Target.Port != 2222 {
@@ -108,12 +109,12 @@ func TestSessionDeployAndRollback(t *testing.T) {
 	h := hosttest.New()
 	// web logs in with a deploy key and has no sudo (beyond its PHP-FPM
 	// reload rule, which sudo -n true doesn't match).
-	f := &fakeSSH{host: h, users: map[string]bool{"web": true}, installed: map[string]bool{}, passwordSudo: true}
+	f := &remotetest.FakeSSH{Host: h, Users: map[string]bool{"web": true}, Installed: map[string]bool{}, PasswordSudo: true}
 	s := &remote.Session{User: "web", RunAs: "web"}
 	_, srv := session(t, "minimal", "production", s, f)
-	uploadsBefore := f.uploads // the agent binary
-	if !f.installed["203.0.113.10/home/web/.local/lib/trellis/agent-"+srv.Binary.SHA256[:16]] {
-		t.Errorf("agent not installed in web's home: %v", f.installed)
+	uploadsBefore := f.Uploads // the agent binary
+	if !f.Installed["203.0.113.10/home/web/.local/lib/trellis/agent-"+srv.Binary.SHA256[:16]] {
+		t.Errorf("agent not installed in web's home: %v", f.Installed)
 	}
 
 	art := remote.Artifact{Data: []byte("tarball"), SHA256: "abc123", Path: "/home/web/.cache/trellis/abc123.tar.gz"}
@@ -125,8 +126,8 @@ func TestSessionDeployAndRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.uploads != uploadsBefore+1 {
-		t.Errorf("artifact uploads = %d, want 1", f.uploads-uploadsBefore)
+	if f.Uploads != uploadsBefore+1 {
+		t.Errorf("artifact uploads = %d, want 1", f.Uploads-uploadsBefore)
 	}
 	if len(h.Commands("tar -xzf /home/web/.cache/trellis/abc123.tar.gz")) != 1 {
 		t.Error("release not unpacked")
@@ -139,7 +140,7 @@ func TestSessionDeployAndRollback(t *testing.T) {
 	if _, err := s.Deploy(ctx, srv, art, spec, nil); err != nil {
 		t.Fatal(err)
 	}
-	if f.uploads != uploadsBefore+1 {
+	if f.Uploads != uploadsBefore+1 {
 		t.Error("an existing artifact was uploaded again")
 	}
 
@@ -154,7 +155,7 @@ func TestSessionDeployAndRollback(t *testing.T) {
 	if res.From != "20261125120000-0123456" || res.To != "20261120000000-aaaaaaa" {
 		t.Errorf("rolled back %+v", res)
 	}
-	for _, u := range f.agentUsers {
+	for _, u := range f.AgentUsers {
 		if u != "web" {
 			t.Errorf("a deploy ran the agent as %s", u)
 		}
@@ -166,12 +167,12 @@ func TestSessionDeployAndRollback(t *testing.T) {
 func TestDeployThroughSudo(t *testing.T) {
 	ctx := context.Background()
 	h := hosttest.New()
-	f := &fakeSSH{host: h, users: map[string]bool{"lima": true}, installed: map[string]bool{}}
-	bin := binary(t)
-	f.installed["203.0.113.10"+bin.RemotePath()] = true
+	f := &remotetest.FakeSSH{Host: h, Users: map[string]bool{"lima": true}, Installed: map[string]bool{}}
+	bin := remotetest.Binary(t)
+	f.Installed["203.0.113.10"+bin.RemotePath()] = true
 	s := &remote.Session{User: "lima", RunAs: "web"}
 	_, srv := session(t, "minimal", "production", s, f)
-	if f.uploads != 0 {
+	if f.Uploads != 0 {
 		t.Errorf("uploaded the agent although apply installed it")
 	}
 	art := remote.Artifact{Data: []byte("tarball"), SHA256: "abc123", Path: "/home/web/.cache/trellis/abc123.tar.gz"}
@@ -179,7 +180,7 @@ func TestDeployThroughSudo(t *testing.T) {
 	if _, err := s.Deploy(ctx, srv, art, spec, nil); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.agentUsers) != 1 || f.agentUsers[0] != "web" {
-		t.Errorf("agent ran as %v", f.agentUsers)
+	if len(f.AgentUsers) != 1 || f.AgentUsers[0] != "web" {
+		t.Errorf("agent ran as %v", f.AgentUsers)
 	}
 }

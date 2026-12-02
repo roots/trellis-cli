@@ -1,0 +1,12 @@
+Usage: trellis check [env]... [options]
+
+Checks every environment (or the ones named): trellis.yml, and that each
+compiles with its secrets, keys and server files. It never connects to a
+server, so it's safe in CI and editors.
+
+Options
+      --config-only   Check trellis.yml only (no secrets, keys or server files)
+
+Examples
+  trellis check
+  trellis check production --json

@@ -1,0 +1,13 @@
+Usage: trellis show <env> [options]
+
+Compiles trellis.yml into exactly what Trellis will put on the environment's
+server: every package, file, service, database and command. It never
+connects to the server, and the same inputs always give the same result.
+Secrets are never shown.
+
+Options
+      --content   Include file contents (sensitive files are hidden)
+
+Examples
+  trellis show production
+  trellis show production --content

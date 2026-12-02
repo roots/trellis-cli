@@ -1,0 +1,7 @@
+Usage: trellis rollback <env> [site] [options]
+
+Switches the site back to the release before the current one, and reloads
+or restarts what a deploy would. It logs in as web, like deploys.
+
+Examples
+  trellis rollback production

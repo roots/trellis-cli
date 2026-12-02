@@ -1,0 +1,12 @@
+Usage: trellis lock [options]
+
+Resolves what compiling would otherwise fetch from the network and pins it
+in trellis.lock, so compiling is offline and always gives the same result:
+
+  - GitHub SSH keys (github:<user> in access)
+  - wp-cli and Composer: exact versions and their sha256
+
+Existing pins are kept; --refresh resolves them again (e.g. to upgrade).
+
+Options
+      --refresh   Resolve pins again (e.g. to upgrade wp-cli and Composer)

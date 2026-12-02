@@ -1,0 +1,11 @@
+Usage: trellis plan <env>... [options]
+
+Compiles trellis.yml for each environment, connects to its server and asks
+what would change. Nothing changes on servers.
+
+Options
+      --exit-code   Exit 2 when there are changes (for CI)
+
+Examples
+  trellis plan production
+  trellis plan staging production --exit-code

@@ -1,0 +1,17 @@
+Usage: trellis eject <template> [options]
+
+Copies a built-in template (e.g. nginx/site.conf) to server/ejected/, where
+it replaces the built-in one. trellis.lock records which version you
+started from, and Trellis warns when the built-in template changes.
+
+Prefer a drop-in directory when there is one: an ejected template no
+longer gets Trellis's fixes.
+
+Options
+      --list   List the built-in templates
+      --show   Print a built-in template instead of ejecting it
+
+Examples
+  trellis eject --list
+  trellis eject --show nginx/site.conf
+  trellis eject nginx/site.conf

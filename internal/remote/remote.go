@@ -333,3 +333,20 @@ func (s *SSH) Upload(ctx context.Context, t Target, data []byte, sha256hex, path
 		shellQuote(path), sha256hex)
 	return s.Run(ctx, t, sudo(t)+"sh -c "+shellQuote(script), bytes.NewReader(data), io.Discard)
 }
+
+// Interactive runs argv in dir on t, as t.RunAs (or root), with the given
+// streams: a terminal (-t) when tty, for commands people use directly.
+func (s *SSH) Interactive(ctx context.Context, t Target, dir string, argv []string, tty bool, stdin io.Reader, stdout, stderr io.Writer) error {
+	quoted := make([]string, len(argv))
+	for i, a := range argv {
+		quoted[i] = shellQuote(a)
+	}
+	remote := "cd " + shellQuote(dir) + " && " + sudo(t) + strings.Join(quoted, " ")
+	full := s.Argv(t, remote)
+	if tty {
+		// -t goes before the destination, which Argv puts last but two.
+		i := len(full) - 3
+		full = append(full[:i:i], append([]string{"-t"}, full[i:]...)...)
+	}
+	return s.Exec.Run(ctx, full, stdin, stdout, stderr)
+}

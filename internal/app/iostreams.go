@@ -1,0 +1,73 @@
+// Package app is what every command shares: where output goes, how
+// errors become exit codes, how to ask for confirmation, and the Factory
+// that builds a command's dependencies.
+package app
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+
+	"golang.org/x/term"
+)
+
+// IOStreams is where a command reads and writes. Results go to Out;
+// progress, warnings, errors and prompts go to ErrOut, so Out stays
+// clean for pipes and --json.
+type IOStreams struct {
+	In     io.Reader
+	Out    io.Writer
+	ErrOut io.Writer
+
+	inTTY, outTTY, errTTY bool
+	color                 bool
+}
+
+// System is the process's own streams.
+func System() *IOStreams {
+	s := &IOStreams{In: os.Stdin, Out: os.Stdout, ErrOut: os.Stderr,
+		inTTY:  term.IsTerminal(int(os.Stdin.Fd())),
+		outTTY: term.IsTerminal(int(os.Stdout.Fd())),
+		errTTY: term.IsTerminal(int(os.Stderr.Fd())),
+	}
+	_, noColor := os.LookupEnv("NO_COLOR")
+	s.color = s.outTTY && !noColor && os.Getenv("TERM") != "dumb"
+	return s
+}
+
+// Test returns streams backed by buffers, with no terminal.
+func Test() (s *IOStreams, in, out, errOut *bytes.Buffer) {
+	in, out, errOut = &bytes.Buffer{}, &bytes.Buffer{}, &bytes.Buffer{}
+	return &IOStreams{In: in, Out: out, ErrOut: errOut}, in, out, errOut
+}
+
+// SetTTY pretends the streams are (or aren't) a terminal, for tests.
+func (s *IOStreams) SetTTY(tty bool) { s.inTTY, s.outTTY, s.errTTY = tty, tty, tty }
+
+// CanPrompt reports whether there's someone to ask: input and the prompt's
+// output are both a terminal.
+func (s *IOStreams) CanPrompt() bool { return s.inTTY && s.errTTY }
+
+// IsTerminal reports whether results go to a terminal.
+func (s *IOStreams) IsTerminal() bool { return s.outTTY }
+
+// Color reports whether output may use color.
+func (s *IOStreams) Color() bool { return s.color }
+
+// DisableColor turns color off (--no-color).
+func (s *IOStreams) DisableColor() { s.color = false }
+
+// ReadSecret asks for something that mustn't echo, like a key's
+// passphrase.
+func (s *IOStreams) ReadSecret(prompt string) (string, error) {
+	f, ok := s.In.(*os.File)
+	if !s.CanPrompt() || !ok {
+		return "", errors.New("a passphrase is needed, but there's no terminal to ask in (set TRELLIS_AGE_KEY or TRELLIS_AGE_KEY_FILE)")
+	}
+	fmt.Fprint(s.ErrOut, prompt+" ")
+	b, err := term.ReadPassword(int(f.Fd()))
+	fmt.Fprintln(s.ErrOut)
+	return string(b), err
+}

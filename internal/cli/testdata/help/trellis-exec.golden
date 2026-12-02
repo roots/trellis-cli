@@ -1,0 +1,9 @@
+Usage: trellis exec <env> [site] -- <cmd> [options]
+
+Runs a command on the environment's server, in the site's current release,
+as web (the user PHP and deploys run as), with a terminal when you have
+one. Everything after -- is the command.
+
+Examples
+  trellis exec production -- wp plugin list
+  trellis exec production api.example.com -- bin/console cache:clear

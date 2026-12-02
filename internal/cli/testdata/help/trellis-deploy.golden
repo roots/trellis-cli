@@ -1,0 +1,27 @@
+Usage: trellis deploy <env> [site] [options]
+
+Builds a site and releases it on an environment's server.
+
+  1. Picks the commit: the site's branch as it is on its remote. In CI, the
+     checked-out commit. --ref picks anything your clone has.
+  2. Builds it on this machine: the site type's build (WordPress: composer
+     install), then deploy.build.
+  3. Uploads it, links shared files, runs deploy.release, switches the site
+     to it, and keeps the last releases (deploy.keep).
+
+If anything fails before the switch, the site is unchanged. To undo a
+release: trellis rollback <env>.
+
+Deploys log in as web with an access.deploy key and read no secrets, so a
+deploy key is all CI needs.
+
+Arguments
+  env    an environment in trellis.yml
+  site   needed when the environment has more than one site
+
+Options
+      --ref ref   Deploy ref instead: a branch, tag or commit your clone has
+
+Examples
+  trellis deploy production
+  trellis deploy staging shop.example.com --ref feature/checkout

@@ -1,0 +1,4 @@
+Usage: trellis server <command> [options]
+
+Commands
+  server update <env>     Install waiting package updates now
