@@ -3,6 +3,8 @@ trellis: WordPress servers and deploys from one trellis.yml
 Usage: trellis <command> [environment] [site] [arguments] [options]
 
 Develop
+  up                         Start the development VM and make it match trellis.yml
+  down                       Stop the development VM (--delete removes it)
   exec <env> [site] -- <cmd> Run a command on a server, in the site's release, as web
 
 Ship

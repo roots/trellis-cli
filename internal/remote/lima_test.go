@@ -28,7 +28,7 @@ func TestLima(t *testing.T) {
 	if vm.Port != 60022 || vm.User != "me" || vm.Key != "/Users/me/.lima/_config/user" {
 		t.Errorf("vm = %+v", vm)
 	}
-	if _, err := remote.Lima(context.Background(), limactl{"limactl list dev": "Stopped 0 /x/dev\n"}, "dev"); err == nil || !strings.Contains(err.Error(), "limactl start dev") {
+	if _, err := remote.Lima(context.Background(), limactl{"limactl list dev": "Stopped 0 /x/dev\n"}, "dev"); err == nil || !strings.Contains(err.Error(), "the Lima VM dev is stopped") {
 		t.Errorf("stopped VM: %v", err)
 	}
 	if _, err := remote.Lima(context.Background(), limactl{}, "nope"); err == nil || !strings.Contains(err.Error(), "no Lima VM") {

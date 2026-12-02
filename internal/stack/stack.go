@@ -35,6 +35,14 @@ type Stack interface {
 	Release(e *config.Environment, s config.Site) Release
 }
 
+// Developer is a stack whose sites need something done on your machine
+// before they run from your files in development (trellis up).
+type Developer interface {
+	// DevSetup is a command to run in the site's source when the file
+	// missing (relative to the source) doesn't exist.
+	DevSetup(s config.Site) (missing string, command []string)
+}
+
 // Build is what a site type needs from a build.
 type Build struct {
 	// Requires are files the source must have; Recommends are files

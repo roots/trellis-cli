@@ -29,6 +29,9 @@ type env struct {
 	getenv map[string]string
 	tty    bool
 	stdin  string
+	// exec replaces ssh (machine, for up and down); hosts is /etc/hosts.
+	exec  remote.Exec
+	hosts string
 }
 
 // newEnv copies a test project into site/trellis/ of a temporary
@@ -55,11 +58,17 @@ func (e *env) run(args ...string) run {
 	io.SetTTY(e.tty)
 	in.WriteString(e.stdin)
 	bin := remotetest.Binary(e.t)
+	var x remote.Exec = e.ssh
+	if e.exec != nil {
+		x = e.exec
+	}
 	f := &app.Factory{
 		IO: io, Version: "test",
 		Getenv:    func(k string) string { return e.getenv[k] },
 		Now:       func() time.Time { return time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC) },
-		Exec:      e.ssh,
+		Exec:      x,
+		HostsFile: e.hosts,
+		GOOS:      "darwin",
 		FindAgent: func(string) (remote.Binary, error) { return bin, nil },
 	}
 	code := cli.Execute(f, append([]string{"-C", e.dir}, args...))
@@ -83,7 +92,7 @@ func (r run) want(t *testing.T, code int, contains ...string) {
 func TestHelp(t *testing.T) {
 	e := newEnv(t, "minimal")
 	for _, args := range [][]string{
-		{}, {"exec"}, {"deploy"}, {"rollback"}, {"plan"}, {"apply"}, {"server"}, {"server", "update"},
+		{}, {"up"}, {"down"}, {"exec"}, {"deploy"}, {"rollback"}, {"plan"}, {"apply"}, {"server"}, {"server", "update"},
 		{"check"}, {"show"}, {"secrets"}, {"secrets", "set"}, {"lock"}, {"eject"},
 	} {
 		name := strings.Join(append([]string{"trellis"}, args...), "-")

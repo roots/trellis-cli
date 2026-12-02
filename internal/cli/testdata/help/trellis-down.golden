@@ -1,0 +1,12 @@
+Usage: trellis down [options]
+
+Stops the development VM. Its database and everything else on it stay for
+the next trellis up. With --delete, the VM is deleted, with its database,
+and its /etc/hosts entries are removed.
+
+Options
+      --delete   Delete the VM and its database
+
+Examples
+  trellis down
+  trellis down --delete

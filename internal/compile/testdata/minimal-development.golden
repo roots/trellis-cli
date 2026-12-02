@@ -1,5 +1,5 @@
 # server development (web + db, ubuntu-24.04)
-# hash ef2ecc9e5ac00fb58b441be767f1b623e9eb037fe1a64880b4c7bc40913c4ee4
+# hash 0c90b35408ed35266dfd5dff6d0960fb24e897d8e3a190f84a84ebe628ab03fd
 # warning: composer latest-2.x is not pinned in trellis.lock (run `trellis lock`)
 # warning: wp-cli 2.12.0 is not pinned in trellis.lock (run `trellis lock`)
 
@@ -634,7 +634,7 @@ file          /home/web/.ssh/authorized_keys 0600 web:www-data
 file          /root/.ssh/authorized_keys 0600 root:root
     │ # Managed by Trellis.
     │ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleAdminKey admin@example
-file          /srv/www/example.com/shared/.env 0600 web:www-data
+file          /srv/www/example.com/current/.env 0600 root:root
     │ <sensitive: 374 bytes>
 
 == certs

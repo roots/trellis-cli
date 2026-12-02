@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/roots/trellis-cli/v2/internal/config"
+	"github.com/roots/trellis-cli/v2/internal/devvm"
 	"github.com/roots/trellis-cli/v2/internal/project"
 	"github.com/roots/trellis-cli/v2/internal/remote"
 	"github.com/roots/trellis-cli/v2/internal/secrets"
@@ -33,6 +35,10 @@ type Factory struct {
 	Exec remote.Exec
 	// FindAgent returns the agent binary for a server architecture.
 	FindAgent func(arch string) (remote.Binary, error)
+	// HostsFile is /etc/hosts.
+	HostsFile string
+	// GOOS is the operating system trellis runs on.
+	GOOS string
 
 	project *project.Project
 }
@@ -56,7 +62,25 @@ func New(version string) *Factory {
 		FindAgent: func(arch string) (remote.Binary, error) {
 			return remote.FindBinary("", arch)
 		},
+		HostsFile: "/etc/hosts",
+		GOOS:      runtime.GOOS,
 	}
+}
+
+// Lima runs limactl, showing its progress on stderr.
+func (f *Factory) Lima() devvm.Lima { return devvm.Lima{Exec: f.Exec, Out: f.IO.ErrOut} }
+
+// Hosts edits /etc/hosts (through sudo, which may ask for a password).
+func (f *Factory) Hosts() devvm.Hosts {
+	return devvm.Hosts{Path: f.HostsFile, Exec: f.Exec, In: f.IO.In, Out: f.IO.ErrOut}
+}
+
+// DevVM is development's VM: --lima, or the project's own (trellis up).
+func (f *Factory) DevVM(e *config.Environment) string {
+	if f.Conn.Lima != "" {
+		return f.Conn.Lima
+	}
+	return devvm.Name(e)
 }
 
 // CI reports whether this runs in CI (CI=true, as GitHub Actions sets).
@@ -170,9 +194,16 @@ func (f *Factory) Session(ctx context.Context, env *config.Environment, role Rol
 	ssh.Exec = f.Exec
 	ssh.Options = append([]string{remote.HostKeyChecking(f.CI())}, f.Conn.SSHOptions...)
 	host, port := f.Conn.Host, 0
-	if f.Conn.Lima != "" {
-		vm, err := remote.Lima(ctx, ssh.Exec, f.Conn.Lima)
+	lima := f.Conn.Lima
+	if lima == "" && host == "" && env.Host == "" && env.Name == config.DevelopmentEnv {
+		lima = f.DevVM(env) // the VM trellis up runs
+	}
+	if lima != "" {
+		vm, err := remote.Lima(ctx, ssh.Exec, lima)
 		if err != nil {
+			if f.Conn.Lima == "" {
+				return nil, nil, &Error{Message: err.Error(), Hint: "start the development VM with `trellis up`", Err: err}
+			}
 			return nil, nil, err
 		}
 		host, port, user = "127.0.0.1", vm.Port, vm.User

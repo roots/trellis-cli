@@ -41,6 +41,9 @@ type DeployProgress struct {
 // Deploy builds site at ref (default: its branch on the remote; in CI, the
 // checked-out commit) and releases it on env's server.
 func Deploy(ctx context.Context, f *app.Factory, e *config.Environment, site config.Site, ref string, progress DeployProgress) (*Deployed, error) {
+	if err := notDevelopment(e); err != nil {
+		return nil, err
+	}
 	start := f.Now()
 	p, err := f.Project()
 	if err != nil {
@@ -136,6 +139,9 @@ type RolledBack struct {
 
 // Rollback switches site on env's server back to its previous release.
 func Rollback(ctx context.Context, f *app.Factory, e *config.Environment, site config.Site, onEvent func(engine.Event)) (*RolledBack, error) {
+	if err := notDevelopment(e); err != nil {
+		return nil, err
+	}
 	s, srv, err := f.Session(ctx, e, app.Deployer)
 	if err != nil {
 		return nil, err
@@ -161,4 +167,14 @@ func (l *logBuffer) tail() string {
 		lines = append([]string{"…"}, lines[len(lines)-max:]...)
 	}
 	return joinLines(lines)
+}
+
+// notDevelopment refuses releases in development, which serves the sites
+// from your files.
+func notDevelopment(e *config.Environment) error {
+	if e.Name == config.DevelopmentEnv && e.Host == "" {
+		return app.Errorf("development serves the sites from your files, so there's nothing to deploy there").
+			WithHint("edit your files; `trellis up` applies trellis.yml changes to the development VM")
+	}
+	return nil
 }

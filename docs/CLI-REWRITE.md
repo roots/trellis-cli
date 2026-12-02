@@ -11,6 +11,12 @@ Built so far (phase 0): the engine packages copied in and reshaped
 with explicit commands, a remote session that returns results), and the
 CLI kernel with exec, deploy, rollback, plan, apply, server update, check,
 show, secrets, lock and eject.
+
+Phase 1 so far: `up` and `down` (macOS; the VM is trellis-<first site>,
+with each site's source mounted at /srv/www/<site>/current and .env written
+there). Development commands reach that VM without --lima. Still to come
+in phase 1: the dev CA (certificates are self-signed until then), Mailpit,
+Linux hosts, and open, wp, logs, ssh and db.
 Site types other than WordPress are in STACKS.md.
 
 ## Starting assumptions

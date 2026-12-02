@@ -1,0 +1,165 @@
+package cli_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/roots/trellis-cli/v2/internal/remote/remotetest"
+)
+
+// machine fakes this machine's tools for up and down: limactl (one VM
+// world), sudo cp (for /etc/hosts) and ssh (into the VM, a fake server).
+type machine struct {
+	ssh   *remotetest.FakeSSH
+	vms   map[string]*fakeVM
+	calls []string
+	sudos int
+}
+
+type fakeVM struct {
+	running bool
+	mounts  []map[string]any
+}
+
+func (m *machine) Run(ctx context.Context, argv []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	switch argv[0] {
+	case "ssh":
+		return m.ssh.Run(ctx, argv, stdin, stdout, stderr)
+	case "sudo":
+		if len(argv) == 4 && argv[1] == "cp" {
+			m.sudos++
+			b, err := os.ReadFile(argv[2])
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(argv[3], b, 0o644)
+		}
+	case "limactl":
+		return m.limactl(argv[1:], stdin, stdout)
+	}
+	return errors.New("unexpected command " + strings.Join(argv, " "))
+}
+
+func (m *machine) limactl(args []string, stdin io.Reader, stdout io.Writer) error {
+	call := strings.Join(args, " ")
+	m.calls = append(m.calls, "limactl "+call)
+	name := args[len(args)-1]
+	vm := m.vms[name]
+	switch {
+	case call == "list --json":
+		for n, v := range m.vms {
+			status := "Stopped"
+			if v.running {
+				status = "Running"
+			}
+			b, _ := json.Marshal(map[string]any{"name": n, "status": status, "dir": "/lima/" + n,
+				"network": []map[string]string{{"macAddress": "52:55:55:00:00:01", "interface": "lima0"}},
+				"config":  map[string]any{"mounts": v.mounts}})
+			fmt.Fprintf(stdout, "%s\n", b)
+		}
+		return nil
+	case strings.HasPrefix(call, "create "):
+		name = strings.TrimPrefix(args[2], "--name=")
+		cfg, _ := io.ReadAll(stdin)
+		var c struct {
+			Mounts []map[string]any `yaml:"mounts"`
+		}
+		_ = yamlUnmarshal(cfg, &c)
+		m.vms[name] = &fakeVM{mounts: c.Mounts}
+		return nil
+	case strings.HasPrefix(call, "start "):
+		vm.running = true
+		return nil
+	case strings.HasPrefix(call, "stop "):
+		vm.running = false
+		return nil
+	case strings.HasPrefix(call, "delete "):
+		delete(m.vms, name)
+		return nil
+	case strings.HasPrefix(call, "list ") && strings.Contains(call, "--format"):
+		name = args[1]
+		if v := m.vms[name]; v != nil && v.running {
+			fmt.Fprintf(stdout, "Running 60022 /lima/%s\n", name)
+		}
+		return nil
+	case strings.HasPrefix(call, "shell ") && strings.HasSuffix(call, "whoami"):
+		fmt.Fprintln(stdout, "lima")
+		return nil
+	case strings.HasSuffix(call, "ip -o link show"):
+		fmt.Fprintln(stdout, "2: lima0: <BROADCAST> link/ether 52:55:55:00:00:01")
+		return nil
+	case strings.HasSuffix(call, "ip route show dev lima0"):
+		fmt.Fprintln(stdout, "default via 192.168.105.1 proto dhcp src 192.168.105.4 metric 100")
+		return nil
+	}
+	return errors.New("unexpected limactl " + call)
+}
+
+func TestUpAndDown(t *testing.T) {
+	e := newEnv(t, "minimal")
+	site := filepath.Dir(e.dir)
+	if err := os.WriteFile(filepath.Join(site, "composer.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A fake Composer on PATH: up installs dependencies when vendor/ is missing.
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "composer"), []byte("#!/bin/sh\nmkdir -p vendor && touch vendor/autoload.php\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	hosts := filepath.Join(t.TempDir(), "hosts")
+	if err := os.WriteFile(hosts, []byte("127.0.0.1 localhost\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.ssh.Users["lima"] = true
+	m := &machine{ssh: e.ssh, vms: map[string]*fakeVM{}}
+	e.exec, e.hosts = m, hosts
+
+	e.run("up").want(t, 0, "running composer install", "Creating the development VM trellis-example.com",
+		"Applied trellis.yml to trellis-example.com (generation 1).", "is up at 192.168.105.4", "https://example.test")
+	if _, err := os.Stat(filepath.Join(site, "vendor/autoload.php")); err != nil {
+		t.Error("composer install didn't run")
+	}
+	vm := m.vms["trellis-example.com"]
+	if vm == nil || !vm.running || vm.mounts[0]["location"] != site || vm.mounts[0]["mountPoint"] != "/srv/www/example.com/current" {
+		t.Fatalf("vm = %+v", vm)
+	}
+	b, _ := os.ReadFile(hosts)
+	if !strings.Contains(string(b), "192.168.105.4 example.test\n") {
+		t.Errorf("hosts:\n%s", b)
+	}
+	if e.host.Files["/srv/www/example.com/current/.env"] == nil {
+		t.Error("development's .env isn't in the mounted site")
+	}
+
+	// Again: nothing to do, and no sudo.
+	sudos := m.sudos
+	r := e.run("up")
+	r.want(t, 0, "is up at 192.168.105.4")
+	if strings.Contains(r.out, "Applied") || m.sudos != sudos || strings.Contains(r.err, "Starting") {
+		t.Errorf("a second up did something:\n%s%s", r.out, r.err)
+	}
+	// Development's commands reach the VM without --lima.
+	e.run("plan", "development").want(t, 0, "development: development 127.0.0.1", "No changes")
+	e.run("deploy", "development").want(t, 1, "development serves the sites from your files")
+
+	e.run("down").want(t, 0, "Stopped trellis-example.com.")
+	e.run("down").want(t, 0, "trellis-example.com isn't running.")
+	e.run("down", "--delete").want(t, 3, "Delete the development VM trellis-example.com, with its database?")
+	e.run("down", "--delete", "--yes").want(t, 0, "Deleted trellis-example.com.")
+	if b, _ := os.ReadFile(hosts); string(b) != "127.0.0.1 localhost\n" {
+		t.Errorf("hosts after delete:\n%s", b)
+	}
+	e.run("down").want(t, 0, "There's no development VM (trellis-example.com).")
+}
+
+func yamlUnmarshal(b []byte, v any) error { return yaml.Unmarshal(b, v) }

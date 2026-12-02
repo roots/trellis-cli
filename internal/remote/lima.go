@@ -36,10 +36,10 @@ func Lima(ctx context.Context, x Exec, name string) (LimaVM, error) {
 	}
 	f := strings.Fields(out.String())
 	if len(f) != 3 {
-		return LimaVM{}, fmt.Errorf("no Lima VM named %q (create one with `limactl start --name=%s template://ubuntu-24.04`)", name, name)
+		return LimaVM{}, fmt.Errorf("there's no Lima VM named %q", name)
 	}
 	if f[0] != "Running" {
-		return LimaVM{}, fmt.Errorf("Lima VM %s is %s (start it with `limactl start %s`)", name, strings.ToLower(f[0]), name)
+		return LimaVM{}, fmt.Errorf("the Lima VM %s is %s", name, strings.ToLower(f[0]))
 	}
 	port, err := strconv.Atoi(f[1])
 	if err != nil || port == 0 {

@@ -69,11 +69,17 @@ func (Stack) Site(b stack.Builder, s config.Site) {
 		"Development":       env.Name == config.DevelopmentEnv,
 		"ClientMaxBodySize": strings.ToLower(postMax),
 	})
-	b.Add(
-		m.NewRootFile("/etc/nginx/sites/"+s.Name+".conf", conf, 0o644, stack.NginxReload),
-		// Only web reads it (PHP-FPM, WP-Cron, deploys); not nginx.
-		m.NewFile(root+"/shared/.env", dotenv(b, s), 0o600, "web", "www-data").AsSensitive(),
-	)
+	// Only web reads .env (PHP-FPM, WP-Cron, deploys); not nginx. Deploys
+	// link it from shared/ into each release.
+	envFile := m.NewFile(root+"/shared/.env", dotenv(b, s), 0o600, "web", "www-data").AsSensitive()
+	if env.Name == config.DevelopmentEnv {
+		// Development serves the site from your files, mounted at current/
+		// (trellis up), so .env goes there (Bedrock's .gitignore ignores
+		// it). The mount (virtiofs) shows every file as root's and keeps no
+		// other owner, but doesn't enforce ownership in the VM: web reads it.
+		envFile = m.NewFile(root+"/current/.env", dotenv(b, s), 0o600, "root", "root").AsSensitive()
+	}
+	b.Add(m.NewRootFile("/etc/nginx/sites/"+s.Name+".conf", conf, 0o644, stack.NginxReload), envFile)
 	php.Pool(b, s)
 
 	// WP-Cron via a systemd timer instead of cron or page loads.
@@ -157,4 +163,12 @@ func (Stack) Release(e *config.Environment, s config.Site) stack.Release {
 	r.Upkeep = append(r.Upkeep, release.Command{Name: "clear theme roots cache", Optional: true,
 		Argv: []string{"/bin/sh", "-c", installed + transient + " >/dev/null 2>&1 || true"}})
 	return r
+}
+
+// DevSetup installs Composer dependencies, with dev ones, when the site has
+// none yet: development runs the site from your files. The VM's PHP runs
+// them, not this machine's, so this machine's PHP version and extensions
+// don't count (the VM checks them when the site loads).
+func (Stack) DevSetup(config.Site) (missing string, command []string) {
+	return "vendor/autoload.php", []string{"composer", "install", "--ignore-platform-reqs"}
 }
