@@ -36,11 +36,13 @@ type Stack interface {
 	Release(e *config.Environment, s config.Site) Release
 }
 
-// Developer is a stack whose sites need something done on your machine
-// before they run from your files in development (trellis up).
+// Developer is a stack whose sites need setting up before they run from
+// your files in development (trellis up).
 type Developer interface {
-	// DevSetup is a command to run in the site's source when the file
-	// missing (relative to the source) doesn't exist.
+	// DevSetup is a command trellis up runs in the development VM, as web,
+	// in the site's mounted source, when the file missing (relative to the
+	// source) doesn't exist. It runs after the apply, so it has the
+	// server's tools and versions.
 	DevSetup(s config.Site) (missing string, command []string)
 }
 

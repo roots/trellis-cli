@@ -177,10 +177,10 @@ func (Stack) Detect(site fs.FS) bool {
 	return true
 }
 
-// DevSetup installs Composer dependencies, with dev ones, when the site has
-// none yet: development runs the site from your files. The VM's PHP runs
-// them, not this machine's, so this machine's PHP version and extensions
-// don't count (the VM checks them when the site loads).
+// DevSetup installs Composer dependencies, with dev ones (and WordPress
+// itself, into web/wp), when the site has none yet: development runs the
+// site from your files. It runs in the VM, so the server's PHP checks the
+// platform, and your machine needs neither PHP nor Composer.
 func (Stack) DevSetup(config.Site) (missing string, command []string) {
-	return "vendor/autoload.php", []string{"composer", "install", "--ignore-platform-reqs"}
+	return "vendor/autoload.php", []string{"composer", "install", "--no-interaction"}
 }

@@ -23,6 +23,10 @@ type machine struct {
 	vms   map[string]*fakeVM
 	calls []string
 	sudos int
+	// composer is each composer install run in a VM, as its command;
+	// composerFails makes it fail.
+	composer      []string
+	composerFails bool
 }
 
 type fakeVM struct {
@@ -33,6 +37,9 @@ type fakeVM struct {
 func (m *machine) Run(ctx context.Context, argv []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	switch argv[0] {
 	case "ssh":
+		if cmd := argv[len(argv)-1]; strings.Contains(cmd, "'composer' 'install'") {
+			return m.composerInstall(cmd)
+		}
 		return m.ssh.Run(ctx, argv, stdin, stdout, stderr)
 	case "sudo":
 		if len(argv) == 4 && argv[1] == "cp" {
@@ -47,6 +54,28 @@ func (m *machine) Run(ctx context.Context, argv []string, stdin io.Reader, stdou
 		return m.limactl(argv[1:], stdin, stdout)
 	}
 	return errors.New("unexpected command " + strings.Join(argv, " "))
+}
+
+// composerInstall runs composer install in a VM: it installs into the
+// mount's directory on this machine.
+func (m *machine) composerInstall(cmd string) error {
+	m.composer = append(m.composer, cmd)
+	if m.composerFails {
+		return errors.New("exit status 2")
+	}
+	dir, _, _ := strings.Cut(strings.TrimPrefix(cmd, "cd '"), "'")
+	for _, vm := range m.vms {
+		for _, mt := range vm.mounts {
+			if mt["mountPoint"] == dir {
+				loc := mt["location"].(string)
+				if err := os.MkdirAll(filepath.Join(loc, "vendor"), 0o755); err != nil {
+					return err
+				}
+				return os.WriteFile(filepath.Join(loc, "vendor", "autoload.php"), nil, 0o644)
+			}
+		}
+	}
+	return errors.New("composer: no composer.json in " + dir)
 }
 
 func (m *machine) limactl(args []string, stdin io.Reader, stdout io.Writer) error {
@@ -110,12 +139,6 @@ func TestUpAndDown(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(site, "composer.json"), []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// A fake Composer on PATH: up installs dependencies when vendor/ is missing.
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "composer"), []byte("#!/bin/sh\nmkdir -p vendor && touch vendor/autoload.php\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	hosts := filepath.Join(t.TempDir(), "hosts")
 	if err := os.WriteFile(hosts, []byte("127.0.0.1 localhost\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -124,10 +147,20 @@ func TestUpAndDown(t *testing.T) {
 	m := &machine{ssh: e.ssh, vms: map[string]*fakeVM{}}
 	e.exec, e.hosts = m, hosts
 
-	e.run("up").want(t, 0, "running composer install", "Creating the development VM trellis-example.com",
-		"Applied trellis.yml to trellis-example.com (generation 1).", "is up at 192.168.105.4", "https://example.test")
+	r := e.run("up")
+	r.want(t, 0, "Creating the development VM trellis-example.com",
+		"Applied trellis.yml to trellis-example.com (generation 1).",
+		"example.com has no vendor/autoload.php: running composer install --no-interaction in trellis-example.com…",
+		"is up at 192.168.105.4", "https://example.test")
+	// Composer runs after the apply (the VM has it then), in the VM, as web.
+	if strings.Index(r.err, "composer install") < strings.Index(r.err, "Applying") {
+		t.Errorf("composer ran before the apply:\n%s", r.err)
+	}
+	if len(m.composer) != 1 || !strings.HasPrefix(m.composer[0], "cd '/srv/www/example.com/current' && sudo -n -u web 'composer' 'install'") {
+		t.Errorf("composer ran as %q", m.composer)
+	}
 	if _, err := os.Stat(filepath.Join(site, "vendor/autoload.php")); err != nil {
-		t.Error("composer install didn't run")
+		t.Error("composer install didn't install into the site")
 	}
 	vm := m.vms["trellis-example.com"]
 	if vm == nil || !vm.running || vm.mounts[0]["location"] != site || vm.mounts[0]["mountPoint"] != "/srv/www/example.com/current" {
@@ -143,9 +176,9 @@ func TestUpAndDown(t *testing.T) {
 
 	// Again: nothing to do, and no sudo.
 	sudos := m.sudos
-	r := e.run("up")
+	r = e.run("up")
 	r.want(t, 0, "is up at 192.168.105.4")
-	if strings.Contains(r.out, "Applied") || m.sudos != sudos || strings.Contains(r.err, "Starting") {
+	if strings.Contains(r.out, "Applied") || m.sudos != sudos || strings.Contains(r.err, "Starting") || len(m.composer) != 1 {
 		t.Errorf("a second up did something:\n%s%s", r.out, r.err)
 	}
 	// Development's commands reach the VM without --lima.
@@ -160,6 +193,16 @@ func TestUpAndDown(t *testing.T) {
 		t.Errorf("hosts after delete:\n%s", b)
 	}
 	e.run("down").want(t, 0, "There's no development VM (trellis-example.com).")
+
+	// When composer install fails, up says so, and the next up tries again.
+	if err := os.RemoveAll(filepath.Join(site, "vendor")); err != nil {
+		t.Fatal(err)
+	}
+	m.composerFails = true
+	e.run("up").want(t, 1, "example.com: composer install --no-interaction failed in the VM",
+		"trellis exec development example.com -- composer install --no-interaction")
+	m.composerFails = false
+	e.run("up").want(t, 0, "running composer install", "is up at")
 }
 
 func yamlUnmarshal(b []byte, v any) error { return yaml.Unmarshal(b, v) }

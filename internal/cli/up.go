@@ -20,8 +20,9 @@ files mounted where the server serves them from: edits show up at once.
 
 It points the sites' development domains at the VM in /etc/hosts (sudo
 may ask for your password) and applies trellis.yml to the VM when anything
-changed. Sites that need setting up on your machine first get it (Bedrock:
-composer install).`,
+changed. Then it sets up sites that need it, in the VM with the server's
+PHP: Bedrock gets composer install when it has no vendor/ yet. After
+that, run Composer yourself, here or with trellis exec development.`,
 		Example: examples("trellis up", "trellis down"),
 		Args:    needEnv(0, 0),
 		RunE: func(cmd *cobra.Command, _ []string) error {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -27,8 +26,10 @@ type UpResult struct {
 	// Hosts are the domains pointed at the VM in /etc/hosts.
 	Hosts []string `json:"hosts,omitempty"`
 	// Applied is set when trellis.yml had changes for the VM.
-	Applied *Applied  `json:"applied,omitempty"`
-	Sites   []SiteURL `json:"sites"`
+	Applied *Applied `json:"applied,omitempty"`
+	// SetUp are the sites set up in the VM (WordPress: composer install).
+	SetUp []string  `json:"set_up,omitempty"`
+	Sites []SiteURL `json:"sites"`
 }
 
 // SiteURL is a site and where it's served.
@@ -83,13 +84,6 @@ func Up(ctx context.Context, f *app.Factory, opts UpOptions, progress UpProgress
 			return nil, app.Errorf("%s isn't a directory", m.Location).WithHint("each site's source must be its files on this machine (relative to trellis.yml)")
 		}
 	}
-	// Your machine first: what the sites need before they can run.
-	for i, s := range e.Sites {
-		if err := devSetup(ctx, f, s, vm.Mounts[i].Location, progress); err != nil {
-			return nil, err
-		}
-	}
-
 	lima := f.Lima()
 	res := &UpResult{VM: vm.Name}
 	inst, err := lima.Get(ctx, vm.Name)
@@ -148,36 +142,48 @@ func Up(ctx context.Context, f *app.Factory, opts UpOptions, progress UpProgress
 	if err != nil {
 		return nil, err
 	}
-	if targets[0].Plan.Empty() {
-		return res, nil
+	if t := targets[0]; !t.Plan.Empty() {
+		progress.Step("Applying trellis.yml to %s (%d changes)…", vm.Name, t.Changes())
+		applied, err := Apply(ctx, targets, func(_ *Target, e engine.Event) { progress.Event(e) })
+		if err != nil {
+			return nil, err
+		}
+		res.Applied = &applied[0]
 	}
-	progress.Step("Applying trellis.yml to %s (%d changes)…", vm.Name, targets[0].Changes())
-	applied, err := Apply(ctx, targets, func(_ *Target, e engine.Event) { progress.Event(e) })
-	if err != nil {
-		return nil, err
+	// Then what the sites need before they run from your files.
+	for i, s := range e.Sites {
+		ran, err := devSetup(ctx, f, targets[0], vm.Name, s, vm.Mounts[i], progress)
+		if err != nil {
+			return nil, err
+		}
+		if ran {
+			res.SetUp = append(res.SetUp, s.Name)
+		}
 	}
-	res.Applied = &applied[0]
 	return res, nil
 }
 
-// devSetup runs what the site's type needs on your machine before the site
-// runs from your files (WordPress: composer install).
-func devSetup(ctx context.Context, f *app.Factory, s config.Site, dir string, progress UpProgress) error {
+// devSetup runs what the site's type needs before it runs from your files
+// (WordPress: composer install) when it hasn't been done: in the VM, as
+// web, in the site's mount, so it gets the server's tools and versions.
+func devSetup(ctx context.Context, f *app.Factory, t *Target, vm string, s config.Site, mount devvm.Mount, progress UpProgress) (bool, error) {
 	d, ok := stacks.Get(s.Type).(stack.Developer)
 	if !ok {
-		return nil
+		return false, nil
 	}
 	missing, argv := d.DevSetup(s)
-	if _, err := os.Stat(filepath.Join(dir, missing)); !errors.Is(err, os.ErrNotExist) {
-		return nil
+	if _, err := os.Stat(filepath.Join(mount.Location, missing)); !errors.Is(err, os.ErrNotExist) {
+		return false, nil
 	}
-	progress.Step("%s has no %s: running %s…", s.Name, missing, strings.Join(argv, " "))
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, f.IO.ErrOut, f.IO.ErrOut
-	if err := cmd.Run(); err != nil {
-		return app.Errorf("%s: %s: %v", s.Name, strings.Join(argv, " "), err)
+	command := strings.Join(argv, " ")
+	progress.Step("%s has no %s: running %s in %s…", s.Name, missing, command, vm)
+	target := t.server.Target
+	target.RunAs = "web"
+	if err := t.session.SSH.Interactive(ctx, target, mount.MountPoint, argv, false, nil, f.IO.ErrOut, f.IO.ErrOut); err != nil {
+		return false, app.Errorf("%s: %s failed in the VM: %v", s.Name, command, err).
+			WithHint("fix it and run `trellis up` again, or run it yourself: trellis exec development %s -- %s", s.Name, command)
 	}
-	return nil
+	return true, nil
 }
 
 // DownResult is what down reports.

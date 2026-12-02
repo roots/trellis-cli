@@ -14,7 +14,7 @@ show, secrets, lock and eject.
 
 Phase 1 so far: `up` and `down` (macOS; the VM is trellis-<first site>,
 with each site's source mounted at /srv/www/<site>/current and .env written
-there). Development commands reach that VM without --lima. Still to come
+there; a site without vendor/ gets composer install in the VM). Development commands reach that VM without --lima. Still to come
 in phase 1: the dev CA (certificates are self-signed until then), Mailpit,
 Linux hosts, and open, wp, logs, ssh and db.
 
@@ -396,8 +396,9 @@ setup-trellis-cli needs a v2 that installs 2.x without Python or Ansible.
 3. **Development HTTPS:** one local CA per machine (recommended: trust it
    once and every project's certificates work), or trusting each site's
    self-signed certificate the way `pkg/trust` does today.
-4. **Development code:** mount the site as `current` and run Composer on
-   the host (recommended, since Bedrock developers already have it), or run
-   Composer in the VM.
+4. **Development code (decided):** mount the site as `current`, and the
+   first `up` runs `composer install` in the VM, as web, after the apply:
+   your machine needs neither PHP nor Composer, and the server's PHP checks
+   the platform. People who'd rather run Composer locally still can.
 5. **`trellis/known_hosts` in git:** host keys aren't secret, and
    committing them gives everyone strict host key checking, not only CI.
