@@ -1,0 +1,99 @@
+// Package stack defines site types. A stack decides what the server runs
+// for a type of site (PHP-FPM pools, timers, units, its nginx rules, its
+// env file) and how the type deploys. The core (package compile) does
+// everything else: the server's basics, nginx itself, certificates,
+// databases and the files and commands users add.
+//
+// Stacks are built in, one package each under stack/, and registered in
+// package stacks. They never import compile: compile lends them a Builder.
+// Like compile, every method is pure: no network, no clock, no host.
+package stack
+
+import (
+	"strings"
+
+	"github.com/roots/trellis-cli/v2/internal/config"
+	"github.com/roots/trellis-cli/v2/internal/manifest"
+)
+
+// Stack is one site type.
+type Stack interface {
+	// Server adds what the server needs once for this type's sites (never
+	// empty), e.g. PHP-FPM and wp-cli.
+	Server(b Builder, sites []config.Site)
+	// Site adds one site's resources: its nginx file, PHP-FPM pool or
+	// unit, timers and env file.
+	Site(b Builder, s config.Site)
+}
+
+// Builder is what compile lends a stack to add resources with.
+type Builder interface {
+	// Env is the environment being compiled.
+	Env() *config.Environment
+	// Add adds resources; a path or unit someone else owns is an error.
+	Add(rs ...manifest.Resource)
+	// Pkg adds apt packages (deduplicated, pinned from trellis.lock).
+	Pkg(names ...string)
+	// Repo adds a third-party apt repository and its signing key.
+	Repo(r AptRepo)
+	// Tool is a download pinned in trellis.lock (wp-cli, Composer).
+	Tool(name, defaultVersion string) Tool
+	// Render executes a built-in (or ejected) template.
+	Render(name string, data any) string
+	// Secret resolves a value that may be a secret:<path> reference.
+	Secret(value, where string) string
+	// Required looks up a generated secret by path.
+	Required(path ...string) string
+	// WebSudo lets the web user (which runs deploys) run these exact
+	// commands as root, e.g. reloading PHP-FPM.
+	WebSudo(commands ...string)
+	Errorf(format string, args ...any)
+	Warnf(format string, args ...any)
+}
+
+// AptRepo is a third-party apt repository.
+type AptRepo struct {
+	Name         string // the sources file is trellis-<name>.sources
+	URI          string
+	Suite        string
+	Components   string
+	KeyURL       string
+	KeyFile      string
+	Fingerprints []string // every key in the file (see manifest.Download)
+	// Origin is the Origin in the repository's Release file, which
+	// unattended-upgrades matches (auto_updates: all).
+	Origin string
+}
+
+// Tool is a pinned download.
+type Tool struct{ URL, SHA256 string }
+
+// Notifications shared by the core and stacks. A Notify is deduplicated
+// by unit or command, so each must be built the same way everywhere.
+var (
+	DaemonReload = manifest.RunCommand("systemctl", "daemon-reload")
+	NginxReload  = manifest.ReloadUnit("nginx.service", "nginx", "-t")
+	// A restart, not a reload: fail2ban 1.0's reload drops a jail's actions
+	// when its ban action changes, leaving the jail unable to ban. Bans
+	// persist across restarts in fail2ban's database.
+	Fail2banRestart = manifest.RestartUnit("fail2ban.service", "fail2ban-client", "-t")
+	Enabled         = manifest.Ptr(true)
+)
+
+// CertPaths are where nginx reads a site's certificate and key.
+func CertPaths(s config.Site) (cert, key string) {
+	return "/etc/nginx/ssl/" + s.Name + ".crt", "/etc/nginx/ssl/" + s.Name + ".key"
+}
+
+// Scheme is http or https for a site.
+func Scheme(s config.Site) string {
+	if s.HTTPS.On() {
+		return "https"
+	}
+	return "http"
+}
+
+// UnitName maps a site name to a systemd unit name fragment.
+func UnitName(site string) string {
+	return strings.NewReplacer(".", "-", "_", "-").Replace(site)
+}

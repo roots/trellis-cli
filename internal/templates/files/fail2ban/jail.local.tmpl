@@ -10,17 +10,3 @@ ignoreip = 127.0.0.1/8 ::1
 
 [sshd]
 enabled = true
-
-[wordpress-wp-login]
-enabled = {{ .WPLogin }}
-backend = auto
-filter = wordpress-wp-login
-port = http,https
-logpath = /srv/www/*/logs/access.log
-
-[wordpress-xmlrpc]
-enabled = {{ .XMLRPC }}
-backend = auto
-filter = wordpress-xmlrpc
-port = http,https
-logpath = /srv/www/*/logs/access.log

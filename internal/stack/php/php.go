@@ -1,0 +1,156 @@
+// Package php is the PHP runtime the PHP site types share: PHP-FPM from
+// packages.sury.org, php.ini, a pool per site, the sandbox PHP runs in,
+// Composer and the object caches.
+package php
+
+import (
+	"maps"
+
+	"github.com/roots/trellis-cli/v2/internal/config"
+	m "github.com/roots/trellis-cli/v2/internal/manifest"
+	"github.com/roots/trellis-cli/v2/internal/stack"
+	"github.com/roots/trellis-cli/v2/internal/templates"
+)
+
+const (
+	suryFingerprint        = "15058500A0235D97F5D10063B188E2B695BD4743"
+	defaultComposerVersion = "latest-2.x"
+)
+
+// iniDefaults mirrors Trellis's php role defaults.
+var iniDefaults = map[string]string{
+	"error_reporting":                   "E_ALL & ~E_DEPRECATED & ~E_STRICT",
+	"display_errors":                    "Off",
+	"display_startup_errors":            "Off",
+	"max_execution_time":                "120",
+	"max_input_time":                    "300",
+	"max_input_vars":                    "1000",
+	"memory_limit":                      "96M",
+	"mysqlnd.collect_memory_statistics": "Off",
+	"post_max_size":                     "25M",
+	"upload_max_filesize":               "25M",
+	"session.cookie_httponly":           "On",
+	"session.cookie_secure":             "Off",
+	"session.upload_progress.enabled":   "Off",
+	"output_buffering":                  "Off",
+	"expose_php":                        "Off",
+	"opcache.enable":                    "1",
+	"opcache.enable_cli":                "1",
+	"opcache.enable_file_override":      "0",
+	"opcache.interned_strings_buffer":   "8",
+	"opcache.max_accelerated_files":     "4000",
+	"opcache.memory_consumption":        "128",
+	"opcache.revalidate_freq":           "60",
+	"opcache.validate_timestamps":       "1",
+	"opcache.max_wasted_percentage":     "5",
+	"opcache.huge_code_pages":           "0",
+	"opcache.jit":                       "disable",
+	"opcache.jit_buffer_size":           "0",
+}
+
+// Used reports whether any of sites runs PHP.
+func Used(sites []config.Site) bool {
+	for _, s := range sites {
+		if s.Type == config.TypeWordPress {
+			return true
+		}
+	}
+	return false
+}
+
+// Version is the server's PHP version, e.g. 8.4.
+func Version(e *config.Environment) string { return e.Server.PHP.Version }
+
+// Unit is PHP-FPM's systemd unit.
+func Unit(e *config.Environment) string { return "php" + Version(e) + "-fpm.service" }
+
+// Reload reloads PHP-FPM after checking its configuration.
+func Reload(e *config.Environment) m.Notify {
+	return m.ReloadUnit(Unit(e), "php-fpm"+Version(e), "-t")
+}
+
+// Sandbox is the systemd sandbox for everything that runs the site's PHP
+// code (PHP-FPM, WP-Cron).
+func Sandbox(b stack.Builder) string { return b.Render("systemd/php-sandbox.conf", nil) }
+
+// INI is the server's php.ini settings: Trellis's defaults, then php.ini
+// from trellis.yml.
+func INI(e *config.Environment) map[string]string {
+	ini := map[string]string{}
+	maps.Copy(ini, iniDefaults)
+	ini["date.timezone"] = e.Server.Timezone
+	if e.Server.Mail != nil {
+		ini["sendmail_path"] = "/usr/bin/msmtp -t"
+	}
+	maps.Copy(ini, e.Server.PHP.INI)
+	return ini
+}
+
+// Install adds PHP-FPM, Composer and the object caches sites use.
+func Install(b stack.Builder, sites []config.Site) {
+	env := b.Env()
+	v := Version(env)
+	b.Repo(stack.AptRepo{
+		Name: "sury-php", URI: "https://packages.sury.org/php/", Suite: codename(env), Components: "main",
+		KeyURL: "https://packages.sury.org/php/apt.gpg", KeyFile: "sury-php.gpg", Fingerprints: []string{suryFingerprint},
+		Origin: "deb.sury.org",
+	})
+	for _, ext := range []string{"bcmath", "cli", "curl", "fpm", "imagick", "intl", "mbstring", "mysql", "xml", "zip"} {
+		b.Pkg("php" + v + "-" + ext)
+	}
+
+	ini := INI(env)
+	cli := maps.Clone(ini)
+	cli["memory_limit"] = "-1"
+	reload := Reload(env)
+	b.Add(
+		m.NewRootFile("/etc/php/"+v+"/fpm/conf.d/90-trellis.ini", b.Render("php/php.ini", map[string]any{"INI": templates.Sorted(ini)}), 0o644, reload),
+		m.NewRootFile("/etc/php/"+v+"/cli/conf.d/90-trellis.ini", b.Render("php/php.ini", map[string]any{"INI": templates.Sorted(cli)}), 0o644),
+		m.NewAbsentFile("/etc/php/"+v+"/fpm/pool.d/www.conf", reload),
+		m.NewRootFile("/etc/php/"+v+"/fpm/php-fpm.conf", b.Render("php/php-fpm.conf", map[string]any{"Version": v}), 0o644, reload),
+		// A restart, not a reload: sandboxing applies when the service starts.
+		m.NewRootFile("/etc/systemd/system/"+Unit(env)+".d/50-trellis-sandbox.conf",
+			"# Managed by Trellis.\n[Service]\n"+Sandbox(b), 0o644,
+			stack.DaemonReload, m.RestartUnit(Unit(env), "php-fpm"+v, "-t")),
+		m.NewService(Unit(env), stack.Enabled, true),
+	)
+	// Exactly the reload deploys need; `service` for existing deploy hooks.
+	b.WebSudo("/usr/bin/systemctl reload "+Unit(env), "/usr/sbin/service php"+v+"-fpm reload")
+
+	composer := b.Tool("composer", defaultComposerVersion)
+	b.Add(m.NewDownload("/usr/local/bin/composer", composer.URL, 0o755).WithSHA256(composer.SHA256))
+
+	objectCaches(b, sites)
+}
+
+func objectCaches(b stack.Builder, sites []config.Site) {
+	v := Version(b.Env())
+	redis, memcached := false, false
+	for _, s := range sites {
+		redis = redis || s.ObjectCache == config.ObjectCacheRedis
+		memcached = memcached || s.ObjectCache == config.ObjectCacheMemcached
+	}
+	if redis {
+		b.Pkg("redis-server", "php"+v+"-redis")
+		b.Add(m.NewService("redis-server.service", stack.Enabled, true))
+	}
+	if memcached {
+		b.Pkg("memcached", "php"+v+"-memcached")
+		b.Add(m.NewService("memcached.service", stack.Enabled, true))
+	}
+}
+
+// Pool adds the site's PHP-FPM pool. It listens on /run/php/<site>.sock.
+func Pool(b stack.Builder, s config.Site) {
+	env := b.Env()
+	b.Add(m.NewRootFile("/etc/php/"+Version(env)+"/fpm/pool.d/"+s.Name+".conf", b.Render("php/pool.conf", map[string]any{
+		"Site": s, "FPM": s.PHP.FPM, "INI": templates.Sorted(s.PHP.INI),
+	}), 0o644, Reload(env)))
+}
+
+// codename is the server OS's codename (e.g. noble), which Sury's
+// repository is published under.
+func codename(e *config.Environment) string {
+	o, _ := config.LookupOS(e.Server.OS) // compile checked it
+	return o.Codename
+}
