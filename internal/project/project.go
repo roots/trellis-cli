@@ -20,6 +20,7 @@ import (
 	"github.com/roots/trellis-cli/v2/internal/lock"
 	"github.com/roots/trellis-cli/v2/internal/manifest"
 	"github.com/roots/trellis-cli/v2/internal/secrets"
+	"github.com/roots/trellis-cli/v2/internal/stacks"
 )
 
 type Project struct {
@@ -193,6 +194,16 @@ func (p *Project) Compile(env, version string, keys secrets.Keys) (*Compiled, er
 		c.PlaintextSecrets = f.Path
 	}
 	return c, nil
+}
+
+// GeneratedSecrets are the secrets e's sites need generated (database
+// passwords, WordPress salts), as their site types say.
+func GeneratedSecrets(e *config.Environment) []secrets.Generated {
+	var gen []secrets.Generated
+	for _, s := range e.Sites {
+		gen = append(gen, stacks.Get(s.Type).Secrets(s)...)
+	}
+	return gen
 }
 
 // KeyRefs lists every SSH key reference across all environments.

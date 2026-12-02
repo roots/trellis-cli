@@ -7,6 +7,7 @@ import (
 
 	"github.com/roots/trellis-cli/v2/internal/config"
 	m "github.com/roots/trellis-cli/v2/internal/manifest"
+	"github.com/roots/trellis-cli/v2/internal/release"
 	"github.com/roots/trellis-cli/v2/internal/secrets"
 	"github.com/roots/trellis-cli/v2/internal/stack"
 	"github.com/roots/trellis-cli/v2/internal/stack/php"
@@ -14,6 +15,12 @@ import (
 )
 
 const defaultWPCLIVersion = "2.12.0"
+
+// saltKeys are the WordPress salts generated per site.
+var saltKeys = []string{
+	"auth_key", "secure_auth_key", "logged_in_key", "nonce_key",
+	"auth_salt", "secure_auth_salt", "logged_in_salt", "nonce_salt",
+}
 
 // Stack is the wordpress site type.
 type Stack struct{}
@@ -96,7 +103,7 @@ func dotenv(b stack.Builder, s config.Site) string {
 	if s.Multisite.Enabled {
 		vars["DOMAIN_CURRENT_SITE"] = s.Domain
 	}
-	for _, k := range secrets.SaltKeys {
+	for _, k := range saltKeys {
 		vars[strings.ToUpper(k)] = b.Required("sites", s.Name, "salts", k)
 	}
 	for k, v := range s.Env {
@@ -112,4 +119,42 @@ func dotenv(b stack.Builder, s config.Site) string {
 // dotenvQuote escapes a value for a single-quoted phpdotenv string.
 func dotenvQuote(v string) string {
 	return strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(v)
+}
+
+// Secrets are the database password and WordPress's salts.
+func (Stack) Secrets(s config.Site) []secrets.Generated {
+	gen := []secrets.Generated{{Path: []string{"sites", s.Name, "db_password"}, Length: 32}}
+	for _, k := range saltKeys {
+		gen = append(gen, secrets.Generated{Path: []string{"sites", s.Name, "salts", k}, Length: 64})
+	}
+	return gen
+}
+
+// Build is Bedrock's: Composer.
+func (Stack) Build(config.Site) stack.Build { return php.Build("Bedrock") }
+
+// Release checks PHP's platform before the switch, updates the database
+// (unless deploy.update_db is false) and clears WordPress's theme cache
+// after it, then reloads PHP-FPM.
+func (Stack) Release(e *config.Environment, s config.Site) stack.Release {
+	network := ""
+	transient := "wp option delete _site_transient_theme_roots"
+	if s.Multisite.Enabled {
+		network = " --network"
+		transient = "wp network meta delete 1 _site_transient_theme_roots"
+	}
+	installed := "wp core is-installed" + network + " 2>/dev/null || exit 0; "
+	r := stack.Release{
+		Shared: []release.Link{{Path: ".env", Target: "shared/.env"}},
+		Before: []release.Command{php.PlatformCheck()},
+		Units:  []release.Unit{php.ReloadUnit(e)},
+	}
+	if s.Deploy.UpdatesDB() {
+		r.Upkeep = append(r.Upkeep, release.Command{Name: "update database", Optional: true,
+			Argv: []string{"/bin/sh", "-c", installed + "wp core update-db" + network}})
+	}
+	// Theme paths are cached with the old release's absolute path.
+	r.Upkeep = append(r.Upkeep, release.Command{Name: "clear theme roots cache", Optional: true,
+		Argv: []string{"/bin/sh", "-c", installed + transient + " >/dev/null 2>&1 || true"}})
+	return r
 }

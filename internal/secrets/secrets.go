@@ -64,10 +64,11 @@ func Resolve(s Store, v string) (string, error) {
 	return val, nil
 }
 
-// SaltKeys are the WordPress salts generated per site.
-var SaltKeys = []string{
-	"auth_key", "secure_auth_key", "logged_in_key", "nonce_key",
-	"auth_salt", "secure_auth_salt", "logged_in_salt", "nonce_salt",
+// Generated is a secret Trellis creates when it's missing: Length random
+// URL-safe characters at Path (e.g. sites, example.com, db_password).
+type Generated struct {
+	Path   []string
+	Length int
 }
 
 // Random returns n random URL-safe characters.

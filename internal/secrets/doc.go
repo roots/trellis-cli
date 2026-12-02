@@ -127,32 +127,22 @@ func slicesContainEmpty(path []string) bool {
 	return false
 }
 
-// EnsureSite adds any missing generated secrets (database password and
-// WordPress salts) for site and returns their paths. Existing values are
-// never replaced.
-func (d *Doc) EnsureSite(site string) ([]string, error) {
+// Ensure adds the generated secrets that are missing and returns their
+// paths. Existing values are never replaced.
+func (d *Doc) Ensure(gen []Generated) ([]string, error) {
 	var added []string
-	gen := func(n int, path ...string) error {
-		if _, ok := d.Get(path...); ok {
-			return nil
+	for _, g := range gen {
+		if _, ok := d.Get(g.Path...); ok {
+			continue
 		}
-		v, err := Random(n)
+		v, err := Random(g.Length)
 		if err != nil {
-			return err
-		}
-		if _, err := d.Set(path, v, false); err != nil {
-			return err
-		}
-		added = append(added, strings.Join(path, "/"))
-		return nil
-	}
-	if err := gen(32, "sites", site, "db_password"); err != nil {
-		return nil, err
-	}
-	for _, k := range SaltKeys {
-		if err := gen(64, "sites", site, "salts", k); err != nil {
 			return nil, err
 		}
+		if _, err := d.Set(g.Path, v, false); err != nil {
+			return nil, err
+		}
+		added = append(added, strings.Join(g.Path, "/"))
 	}
 	return added, nil
 }

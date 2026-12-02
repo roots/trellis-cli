@@ -67,7 +67,11 @@ func TestProductionSecretsAreEncryptedToAdminsAndRecipients(t *testing.T) {
 	if err != nil || f.Exists || !f.Encrypted {
 		t.Fatalf("fresh production secrets: %+v, %v", f, err)
 	}
-	if _, err := doc.EnsureSite("example.com"); err != nil {
+	e, err := p.Config.Resolve("production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := doc.Ensure(project.GeneratedSecrets(e)); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := doc.Marshal()

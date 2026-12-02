@@ -5,9 +5,11 @@ package php
 
 import (
 	"maps"
+	"slices"
 
 	"github.com/roots/trellis-cli/v2/internal/config"
 	m "github.com/roots/trellis-cli/v2/internal/manifest"
+	"github.com/roots/trellis-cli/v2/internal/release"
 	"github.com/roots/trellis-cli/v2/internal/stack"
 	"github.com/roots/trellis-cli/v2/internal/templates"
 )
@@ -153,4 +155,33 @@ func Pool(b stack.Builder, s config.Site) {
 func codename(e *config.Environment) string {
 	o, _ := config.LookupOS(e.Server.OS) // compile checked it
 	return o.Codename
+}
+
+// Build installs Composer dependencies with the user's own Composer and
+// credentials. Platform checks are skipped (this machine's PHP isn't the
+// server's); the server runs Composer's platform check before switching
+// (see PlatformCheck).
+func Build(source string) stack.Build {
+	return stack.Build{
+		Requires: []stack.Requirement{{File: "composer.json", Hint: "set the site's source to its " + source + " directory"}},
+		Recommends: []stack.Requirement{{File: "composer.lock", Hint: "Composer resolved the newest allowed versions for this build, so releases " +
+			"aren't reproducible (and builds are slower). Commit composer.lock."}},
+		Command: slices.Clone(composerInstall),
+	}
+}
+
+var composerInstall = []string{"composer", "install", "--no-dev", "--no-interaction", "--no-progress", "--prefer-dist",
+	"--optimize-autoloader", "--classmap-authoritative", "--no-scripts", "--ignore-platform-reqs"}
+
+// PlatformCheck checks the release's Composer platform requirements
+// against the server's PHP, before the switch.
+func PlatformCheck() release.Command {
+	return release.Command{Name: "check PHP platform",
+		Argv: []string{"php", "-r", `if (is_file("vendor/composer/platform_check.php")) { require "vendor/composer/platform_check.php"; }`}}
+}
+
+// ReloadUnit gracefully reloads PHP-FPM after a deploy, so it serves the
+// new release (and drops cached code).
+func ReloadUnit(e *config.Environment) release.Unit {
+	return release.Unit{Name: Unit(e), Action: release.Reload}
 }

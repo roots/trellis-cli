@@ -69,13 +69,17 @@ func TestDocEditsPreserveComments(t *testing.T) {
 	}
 }
 
-func TestEnsureSiteIsAdditive(t *testing.T) {
+func TestEnsureIsAdditive(t *testing.T) {
 	doc, _ := ParseDoc([]byte("sites:\n  a.com:\n    db_password: keep\n"))
-	added, err := doc.EnsureSite("a.com")
+	gen := []Generated{
+		{Path: []string{"sites", "a.com", "db_password"}, Length: 32},
+		{Path: []string{"sites", "a.com", "salts", "nonce_salt"}, Length: 64},
+	}
+	added, err := doc.Ensure(gen)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(added) != len(SaltKeys) {
+	if len(added) != 1 || added[0] != "sites/a.com/salts/nonce_salt" {
 		t.Errorf("added %v", added)
 	}
 	if v, _ := doc.Get("sites", "a.com", "db_password"); v != "keep" {
@@ -84,8 +88,8 @@ func TestEnsureSiteIsAdditive(t *testing.T) {
 	if v, _ := doc.Get("sites", "a.com", "salts", "nonce_salt"); len(v) != 64 {
 		t.Errorf("salt = %q", v)
 	}
-	if again, _ := doc.EnsureSite("a.com"); len(again) != 0 {
-		t.Errorf("second EnsureSite added %v", again)
+	if again, _ := doc.Ensure(gen); len(again) != 0 {
+		t.Errorf("second Ensure added %v", again)
 	}
 }
 

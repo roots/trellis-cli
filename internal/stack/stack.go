@@ -14,6 +14,8 @@ import (
 
 	"github.com/roots/trellis-cli/v2/internal/config"
 	"github.com/roots/trellis-cli/v2/internal/manifest"
+	"github.com/roots/trellis-cli/v2/internal/release"
+	"github.com/roots/trellis-cli/v2/internal/secrets"
 )
 
 // Stack is one site type.
@@ -24,6 +26,34 @@ type Stack interface {
 	// Site adds one site's resources: its nginx file, PHP-FPM pool or
 	// unit, timers and env file.
 	Site(b Builder, s config.Site)
+	// Secrets are the secrets the site needs generated: `trellis secrets
+	// init` creates the missing ones.
+	Secrets(s config.Site) []secrets.Generated
+	// Build is what a deploy of the site needs locally.
+	Build(s config.Site) Build
+	// Release is what a deploy does on the server around the switch.
+	Release(e *config.Environment, s config.Site) Release
+}
+
+// Build is what a site type needs from a build.
+type Build struct {
+	// Requires are files the source must have; Recommends are files
+	// whose absence is a warning.
+	Requires, Recommends []Requirement
+	// Command runs in the build directory before the site's deploy.build.
+	Command []string
+}
+
+// Requirement is a file a build needs, and what its absence means.
+type Requirement struct{ File, Hint string }
+
+// Release is a site type's part of a deploy (see release.Spec). The
+// site's own deploy.release and deploy.after run after Before and After.
+type Release struct {
+	Shared []release.Link    // linked into every release (e.g. .env)
+	Before []release.Command // in the new release, before the switch
+	Upkeep []release.Command // in current, right after the switch
+	Units  []release.Unit    // reloaded or restarted next
 }
 
 // Builder is what compile lends a stack to add resources with.
