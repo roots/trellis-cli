@@ -312,24 +312,14 @@ in an SSH agent like 1Password's): add the public key to access.recipients.
 For CI, put the key file's contents in $TRELLIS_AGE_KEY.`,
 		Args: needEnv(0, 0),
 		RunE: func(*cobra.Command, []string) error {
-			path := filepath.Join(app.ConfigDir(), "age-key.txt")
-			if b, err := os.ReadFile(path); err == nil {
-				pub, err := secrets.RecipientOf(b)
-				if err != nil {
-					return fmt.Errorf("%s: %w", path, err)
-				}
-				result(f, "%s already exists. Public key:\n\n  %s", path, pub)
-				return nil
-			}
-			identity, pub, err := secrets.NewIdentity()
+			path := secrets.PersonalKeyFile(app.ConfigDir())
+			pub, created, err := secrets.PersonalKey(app.ConfigDir())
 			if err != nil {
 				return err
 			}
-			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-				return err
-			}
-			if err := os.WriteFile(path, []byte(identity), 0o600); err != nil {
-				return err
+			if !created {
+				result(f, "%s already exists. Public key:\n\n  %s", path, pub)
+				return nil
 			}
 			result(f, "Created %s. Public key:\n\n  %s\n\nAdd it to access.recipients in trellis.yml, then have an admin run\n`trellis secrets rekey <env>`.", path, pub)
 			return nil

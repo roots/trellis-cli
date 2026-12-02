@@ -32,7 +32,7 @@ Existing pins are kept; --refresh resolves them again (e.g. to upgrade).`,
 			if err != nil {
 				return err
 			}
-			l, err := lock.Update(cmd.Context(), p.Lock, refs, lock.HTTPKeyFetcher{}, lock.UpdateOptions{Refresh: refresh, Tools: lock.HTTPToolResolver{}})
+			l, err := lock.Update(cmd.Context(), p.Lock, refs, f.KeyFetcher, lock.UpdateOptions{Refresh: refresh, Tools: f.Tools})
 			if err != nil {
 				return err
 			}

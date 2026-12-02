@@ -4,6 +4,7 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -23,6 +24,9 @@ type IOStreams struct {
 
 	inTTY, outTTY, errTTY bool
 	color                 bool
+	// in buffers In for prompts, shared so one prompt never reads ahead
+	// into the next one's answer.
+	in *bufio.Reader
 }
 
 // System is the process's own streams.

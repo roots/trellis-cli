@@ -3,6 +3,8 @@ trellis: WordPress servers and deploys from one trellis.yml
 Usage: trellis <command> [environment] [site] [arguments] [options]
 
 Develop
+  new <name>                 Create a Bedrock site with Trellis in its trellis/ directory
+  init                       Add Trellis to the Bedrock site in this directory
   up                         Start the development VM and make it match trellis.yml
   down                       Stop the development VM (--delete removes it)
   exec <env> [site] -- <cmd> Run a command on a server, in the site's release, as web

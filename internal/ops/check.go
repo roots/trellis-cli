@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/roots/trellis-cli/v2/internal/app"
+	"github.com/roots/trellis-cli/v2/internal/config"
 )
 
 // CheckResult is what check reports.
@@ -39,9 +40,13 @@ func Check(f *app.Factory, envs []string, configOnly bool) (*CheckResult, error)
 	res := &CheckResult{OK: true}
 	for _, env := range envs {
 		r := EnvCheck{Environment: env, Errors: []string{}, Warnings: []string{}}
-		if _, err := p.Config.Resolve(env); err != nil {
+		e, err := p.Config.Resolve(env)
+		if err != nil {
 			r.Errors = errorLines(err)
-		} else if !configOnly {
+		} else if e.Host == "" && env != config.DevelopmentEnv {
+			r.Warnings = append(r.Warnings, "no host yet: plan, apply and deploy need environments."+env+".host")
+		}
+		if err == nil && !configOnly {
 			if c, err := p.Compile(env, f.Version, f.Keys()); err != nil {
 				r.Errors = errorLines(err)
 			} else {

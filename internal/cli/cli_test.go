@@ -13,7 +13,9 @@ import (
 
 	"github.com/roots/trellis-cli/v2/internal/app"
 	"github.com/roots/trellis-cli/v2/internal/cli"
+	"github.com/roots/trellis-cli/v2/internal/github"
 	"github.com/roots/trellis-cli/v2/internal/host/hosttest"
+	"github.com/roots/trellis-cli/v2/internal/lock"
 	"github.com/roots/trellis-cli/v2/internal/remote"
 	"github.com/roots/trellis-cli/v2/internal/remote/remotetest"
 )
@@ -32,6 +34,10 @@ type env struct {
 	// exec replaces ssh (machine, for up and down); hosts is /etc/hosts.
 	exec  remote.Exec
 	hosts string
+	// github, keys and tools stand in for the network (new and init).
+	github github.Client
+	keys   lock.KeyFetcher
+	tools  lock.ToolResolver
 }
 
 // newEnv copies a test project into site/trellis/ of a temporary
@@ -64,12 +70,15 @@ func (e *env) run(args ...string) run {
 	}
 	f := &app.Factory{
 		IO: io, Version: "test",
-		Getenv:    func(k string) string { return e.getenv[k] },
-		Now:       func() time.Time { return time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC) },
-		Exec:      x,
-		HostsFile: e.hosts,
-		GOOS:      "darwin",
-		FindAgent: func(string) (remote.Binary, error) { return bin, nil },
+		Getenv:     func(k string) string { return e.getenv[k] },
+		Now:        func() time.Time { return time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC) },
+		Exec:       x,
+		HostsFile:  e.hosts,
+		GOOS:       "darwin",
+		FindAgent:  func(string) (remote.Binary, error) { return bin, nil },
+		GitHub:     e.github,
+		KeyFetcher: e.keys,
+		Tools:      e.tools,
 	}
 	code := cli.Execute(f, append([]string{"-C", e.dir}, args...))
 	return run{out.String(), errOut.String(), code}
@@ -92,7 +101,7 @@ func (r run) want(t *testing.T, code int, contains ...string) {
 func TestHelp(t *testing.T) {
 	e := newEnv(t, "minimal")
 	for _, args := range [][]string{
-		{}, {"up"}, {"down"}, {"exec"}, {"deploy"}, {"rollback"}, {"plan"}, {"apply"}, {"server"}, {"server", "update"},
+		{}, {"new"}, {"init"}, {"up"}, {"down"}, {"exec"}, {"deploy"}, {"rollback"}, {"plan"}, {"apply"}, {"server"}, {"server", "update"},
 		{"check"}, {"show"}, {"secrets"}, {"secrets", "set"}, {"lock"}, {"eject"},
 	} {
 		name := strings.Join(append([]string{"trellis"}, args...), "-")

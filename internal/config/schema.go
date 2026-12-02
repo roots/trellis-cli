@@ -36,7 +36,7 @@ var schemaDescriptions = map[string]string{
 	"File.sites":        "Sites, keyed by name (usually the domain). Environments override per site.",
 	"File.environments": "Environments, e.g. development, staging, production. One server each.",
 
-	"Environment.host":     "The server's address (one server per environment). Optional in development (use --lima or --host).",
+	"Environment.host":     "The server's address (one server per environment). An environment can be declared before its server exists: commands that need the server stop until host is set. Development uses its VM (trellis up).",
 	"Environment.user":     "SSH user for provisioning (default: root). Any other user needs passwordless sudo.",
 	"Environment.port":     "SSH port (default 22).",
 	"Environment.database": "An external database (e.g. RDS). Without it, MariaDB runs on the server.",

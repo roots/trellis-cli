@@ -11,6 +11,8 @@ import (
 
 	"github.com/roots/trellis-cli/v2/internal/config"
 	"github.com/roots/trellis-cli/v2/internal/devvm"
+	"github.com/roots/trellis-cli/v2/internal/github"
+	"github.com/roots/trellis-cli/v2/internal/lock"
 	"github.com/roots/trellis-cli/v2/internal/project"
 	"github.com/roots/trellis-cli/v2/internal/remote"
 	"github.com/roots/trellis-cli/v2/internal/secrets"
@@ -39,6 +41,12 @@ type Factory struct {
 	HostsFile string
 	// GOOS is the operating system trellis runs on.
 	GOOS string
+	// GitHub downloads releases (trellis new starts from Bedrock's).
+	GitHub github.Client
+	// KeyFetcher and Tools resolve what trellis.lock pins: github: keys,
+	// and Composer and wp-cli.
+	KeyFetcher lock.KeyFetcher
+	Tools      lock.ToolResolver
 
 	project *project.Project
 }
@@ -62,8 +70,11 @@ func New(version string) *Factory {
 		FindAgent: func(arch string) (remote.Binary, error) {
 			return remote.FindBinary("", arch)
 		},
-		HostsFile: "/etc/hosts",
-		GOOS:      runtime.GOOS,
+		HostsFile:  "/etc/hosts",
+		GOOS:       runtime.GOOS,
+		GitHub:     github.Client{UserAgent: "trellis-cli/" + version},
+		KeyFetcher: lock.HTTPKeyFetcher{},
+		Tools:      lock.HTTPToolResolver{},
 	}
 }
 
@@ -103,7 +114,7 @@ func (f *Factory) Project() (*project.Project, error) {
 				return nil, &Error{Message: root + " is a Trellis project that uses Ansible, which this trellis doesn't support",
 					Hint: "use trellis-cli 1.x for it, or migrate it to trellis.yml (https://roots.io/trellis/docs/)", Err: err}
 			}
-			return nil, &Error{Message: err.Error(), Hint: "run trellis in a site with a trellis/ directory, or pass -C <dir>", Err: err}
+			return nil, &Error{Message: err.Error(), Hint: "run trellis in a site with a trellis/ directory (or -C <dir>), start one with `trellis new <name>`, or run `trellis init` in a Bedrock site", Err: err}
 		}
 		return nil, err
 	}

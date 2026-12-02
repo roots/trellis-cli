@@ -58,6 +58,28 @@ func TestDevelopmentNeedsNoHostAndIsSelfSigned(t *testing.T) {
 	}
 }
 
+// An environment can be declared before its server exists (trellis new
+// writes staging and production without hosts).
+func TestEnvironmentWithoutHostYet(t *testing.T) {
+	c, err := Parse([]byte(`
+version: 1
+access: { admins: [k] }
+sites: { a.com: { domain: a.com } }
+environments:
+  production: {}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := c.Resolve("production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.Host != "" || e.ServerName() != "production" {
+		t.Errorf("host = %q, name = %q", e.Host, e.ServerName())
+	}
+}
+
 func TestMergeRule(t *testing.T) {
 	prod := resolve(t, "full", "production")
 	staging := resolve(t, "full", "staging")
@@ -162,17 +184,6 @@ environments:
     sites: { a.com: { domain: a.com }, b.com: { domain: b.com } }
 `,
 			want: []string{"b.com: site is not defined"},
-		},
-		"host is required outside development": {
-			yaml: `
-version: 1
-access: { admins: [k] }
-sites: { a.com: { repo: r } }
-environments:
-  production:
-    sites: { a.com: { domain: a.com } }
-`,
-			want: []string{"environments.production: host is required"},
 		},
 		"unsafe site name and unknown time zone": {
 			yaml: `

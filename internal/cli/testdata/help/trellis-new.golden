@@ -1,0 +1,23 @@
+Usage: trellis new <name> [options]
+
+Creates the directory <name> from Bedrock's latest release, as a git
+repository, with Trellis in its trellis/ directory:
+
+  trellis.yml     the site in development, staging and production
+  keys/<you>.pub  your SSH key, so you're the servers' admin
+  secrets/        database passwords and salts, encrypted (development's
+                  aren't: they only reach your VM)
+  trellis.lock    the Composer and wp-cli versions servers get
+
+It asks for the site's domain (default: <name>), your SSH key and the PHP
+version; --yes takes the defaults. Staging and production get a host: in
+trellis.yml once they have servers.
+
+Options
+      --domain domain   The site's production domain
+      --key key         Your SSH key: a .pub file, a public key or github:<user>
+      --php version     The PHP version servers run (default 8.4)
+
+Examples
+  trellis new example.com && cd example.com && trellis up
+  trellis new example.com --key github:alice --yes

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/roots/trellis-cli/v2/internal/config"
 	"github.com/roots/trellis-cli/v2/internal/release"
@@ -58,5 +59,21 @@ func TestSecretsAndBuild(t *testing.T) {
 	b := wordpress.Stack{}.Build(config.Site{})
 	if b.Requires[0].File != "composer.json" || b.Command[0] != "composer" || !slices.Contains(b.Command, "--ignore-platform-reqs") {
 		t.Errorf("build: %+v", b)
+	}
+}
+
+func TestDetectBedrock(t *testing.T) {
+	bedrock := fstest.MapFS{
+		"composer.json":          {Data: []byte("{}")},
+		"config/application.php": {Data: []byte("<?php")},
+		"web/wp-config.php":      {Data: []byte("<?php")},
+	}
+	if !(wordpress.Stack{}).Detect(bedrock) {
+		t.Error("didn't detect Bedrock")
+	}
+	// A classic WordPress install has wp-config.php at its root.
+	classic := fstest.MapFS{"wp-config.php": {}, "wp-content/index.php": {}, "composer.json": {}}
+	if (wordpress.Stack{}).Detect(classic) {
+		t.Error("detected a non-Bedrock site")
 	}
 }

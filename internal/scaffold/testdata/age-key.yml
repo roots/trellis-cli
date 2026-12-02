@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/roots/trellis-cli/rewrite/internal/config/trellis.schema.json
+# The sites Trellis runs and deploys, and the servers they run on. Each
+# environment overrides the top level, key by key. trellis check validates
+# it; editors complete it from the schema above.
+version: 1
+
+server:
+  php:
+    version: "8.3"
+
+# Admins log in to servers as root and can decrypt secrets/; deploy keys
+# log in as web. Each is github:<user>, file:<path> or a public key.
+access:
+  admins: [github:scott]
+  deploy: [github:scott]
+  # scott's Trellis age key
+  recipients: [age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq]
+
+sites:
+  example.com:
+    branch: 'feature/a: b'
+    repo: git@github.com:example/example.com.git
+
+environments:
+  development:
+    sites:
+      example.com:
+        domain: example.test
+
+  staging:
+    # host: the server's IP address or hostname
+    sites:
+      example.com:
+        domain: staging.example.com
+
+  production:
+    # host: the server's IP address or hostname
+    sites:
+      example.com:
+        domain: example.com

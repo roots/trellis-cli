@@ -3,6 +3,7 @@
 package wordpress
 
 import (
+	"io/fs"
 	"strings"
 
 	"github.com/roots/trellis-cli/v2/internal/config"
@@ -163,6 +164,17 @@ func (Stack) Release(e *config.Environment, s config.Site) stack.Release {
 	r.Upkeep = append(r.Upkeep, release.Command{Name: "clear theme roots cache", Optional: true,
 		Argv: []string{"/bin/sh", "-c", installed + transient + " >/dev/null 2>&1 || true"}})
 	return r
+}
+
+// Detect recognizes a Bedrock site by its layout: its config and the
+// wp-config.php that loads it from web/.
+func (Stack) Detect(site fs.FS) bool {
+	for _, f := range []string{"composer.json", "config/application.php", "web/wp-config.php"} {
+		if fi, err := fs.Stat(site, f); err != nil || fi.IsDir() {
+			return false
+		}
+	}
+	return true
 }
 
 // DevSetup installs Composer dependencies, with dev ones, when the site has

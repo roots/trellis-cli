@@ -17,6 +17,11 @@ with each site's source mounted at /srv/www/<site>/current and .env written
 there). Development commands reach that VM without --lima. Still to come
 in phase 1: the dev CA (certificates are self-signed until then), Mailpit,
 Linux hosts, and open, wp, logs, ssh and db.
+
+Pulled forward from phase 3: `new` and `init`, with SSH key detection.
+`trellis new example.com && cd example.com && trellis up` works from
+nothing. Environments may now be declared before their servers exist
+(`host:` is optional; commands that need the server say it's missing).
 Site types other than WordPress are in STACKS.md.
 
 ## Starting assumptions
@@ -285,11 +290,21 @@ shows it for every environment.
 ### Phase 3: Project lifecycle (medium)
 
 - `yamledit`.
-- `new` downloads Bedrock's GitHub release (through `github/`), writes the
-  `trellis/` skeleton and runs `git init`.
-- `init` detects an existing Bedrock site through the stacks' `Detector`.
-  Anything else gets a question about the type.
-- SSH key detection (`ssh -G`, `ssh-add -L`), parked until now, lands here.
+- **Built early:** `new` downloads Bedrock's latest GitHub release
+  (`internal/github`), runs `git init` (unless it's inside a repository
+  already) and writes `trellis/`:
+  - `trellis.yml` with development, staging and production (no hosts yet);
+  - your SSH key in `keys/<you>.pub`;
+  - `trellis.lock` (Composer and wp-cli pinned);
+  - every environment's generated secrets.
+
+  `init` writes the same into a Bedrock site the stacks' `Detector`
+  recognizes, taking its branch and origin from git. Anything else is
+  refused until there's a second site type to ask about.
+- **Built early:** SSH key detection (`ssh -G`, `ssh-add -L`, including an
+  `IdentityAgent` such as 1Password's). A key only in an agent can't
+  decrypt secrets, so `new` and `init` also encrypt to your personal age
+  key, creating it the first time.
 - `access add`, `access remove` and `access list` re-encrypt the secrets.
   `github:<user>` keys are fetched once and saved under `keys/`, so
   compiling stays offline.

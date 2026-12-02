@@ -85,7 +85,7 @@
           "description": "An external database (e.g. RDS). Without it, MariaDB runs on the server."
         },
         "host": {
-          "description": "The server's address (one server per environment). Optional in development (use --lima or --host).",
+          "description": "The server's address (one server per environment). An environment can be declared before its server exists: commands that need the server stop until host is set. Development uses its VM (trellis up).",
           "type": "string"
         },
         "port": {

@@ -166,19 +166,55 @@ type KeySources struct {
 	Passphrase func(prompt string) (string, error)
 }
 
-// DefaultKeySources: $TRELLIS_AGE_KEY, $TRELLIS_AGE_KEY_FILE, the trellis
-// age key (`secrets keygen`), then ~/.ssh/id_ed25519 and ~/.ssh/id_rsa.
+// DefaultKeySources: $TRELLIS_AGE_KEY, $TRELLIS_AGE_KEY_FILE, your
+// personal age key (PersonalKeyFile), then your SSHKeyFiles.
 func DefaultKeySources(configDir string, passphrase func(string) (string, error)) KeySources {
 	s := KeySources{AgeKey: os.Getenv("TRELLIS_AGE_KEY"), Required: map[string]bool{}, Passphrase: passphrase}
 	if f := os.Getenv("TRELLIS_AGE_KEY_FILE"); f != "" {
 		s.Files = append(s.Files, f)
 		s.Required[f] = true
 	}
-	s.Files = append(s.Files, filepath.Join(configDir, "age-key.txt"))
+	s.Files = append(s.Files, PersonalKeyFile(configDir))
 	if home, err := os.UserHomeDir(); err == nil {
-		s.Files = append(s.Files, filepath.Join(home, ".ssh", "id_ed25519"), filepath.Join(home, ".ssh", "id_rsa"))
+		s.Files = append(s.Files, SSHKeyFiles(home)...)
 	}
 	return s
+}
+
+// SSHKeyFiles are the SSH private keys secrets are decrypted with. A key
+// only in an SSH agent can't decrypt: age needs the private key.
+func SSHKeyFiles(home string) []string {
+	return []string{filepath.Join(home, ".ssh", "id_ed25519"), filepath.Join(home, ".ssh", "id_rsa")}
+}
+
+// PersonalKeyFile is your own age key (trellis secrets keygen), for when
+// your SSH key can't decrypt secrets.
+func PersonalKeyFile(configDir string) string { return filepath.Join(configDir, "age-key.txt") }
+
+// PersonalKey returns the public key of your personal age key, creating
+// the key the first time.
+func PersonalKey(configDir string) (recipient string, created bool, err error) {
+	path := PersonalKeyFile(configDir)
+	if b, err := os.ReadFile(path); err == nil {
+		pub, err := RecipientOf(b)
+		if err != nil {
+			return "", false, fmt.Errorf("%s: %w", path, err)
+		}
+		return pub, false, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", false, err
+	}
+	identity, pub, err := NewIdentity()
+	if err != nil {
+		return "", false, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", false, err
+	}
+	if err := os.WriteFile(path, []byte(identity), 0o600); err != nil {
+		return "", false, err
+	}
+	return pub, true, nil
 }
 
 // Load parses every available identity.

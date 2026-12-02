@@ -10,6 +10,7 @@
 package stack
 
 import (
+	"io/fs"
 	"strings"
 
 	"github.com/roots/trellis-cli/v2/internal/config"
@@ -41,6 +42,14 @@ type Developer interface {
 	// DevSetup is a command to run in the site's source when the file
 	// missing (relative to the source) doesn't exist.
 	DevSetup(s config.Site) (missing string, command []string)
+}
+
+// Detector is a stack that recognizes its sites from their files, for
+// trellis init.
+type Detector interface {
+	// Detect reports whether site (a site's root directory) is one of the
+	// stack's sites.
+	Detect(site fs.FS) bool
 }
 
 // Build is what a site type needs from a build.

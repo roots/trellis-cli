@@ -14,6 +14,9 @@ import (
 
 const DevelopmentEnv = "development"
 
+// DefaultPHP is the PHP version servers get when trellis.yml doesn't say.
+const DefaultPHP = "8.4"
+
 func applyDefaults(e *Environment) {
 	s := &e.Server
 	if s.Swap == "" {
@@ -29,7 +32,7 @@ func applyDefaults(e *Environment) {
 		s.Timezone = "Etc/UTC"
 	}
 	if s.PHP.Version == "" {
-		s.PHP.Version = "8.4"
+		s.PHP.Version = DefaultPHP
 	}
 	f := &s.PHP.FPM
 	if f.PM == "" {
@@ -219,11 +222,11 @@ func validate(e *Environment) error {
 	return errors.Join(errs...)
 }
 
+// validateServer checks how the environment's server is reached. host may
+// be missing: an environment can be declared before its server exists, and
+// commands that need the server say so.
 func validateServer(e *Environment, add func(string, ...any)) {
 	p := "environments." + e.Name
-	if e.Host == "" && e.Name != DevelopmentEnv {
-		add("%s: host is required", p)
-	}
 	if e.Database != nil {
 		if e.Database.Host == "" {
 			add("%s: database.host is required", p)
@@ -325,6 +328,12 @@ func validateSites(e *Environment, add func(string, ...any)) {
 		}
 	}
 }
+
+// IsDomain reports whether s is a valid domain name for a site.
+func IsDomain(s string) bool { return domainRe.MatchString(s) }
+
+// IsPHPVersion reports whether s looks like a PHP version (8.4).
+func IsPHPVersion(s string) bool { return phpVersionRe.MatchString(s) }
 
 func (c DeployCommand) validate() error {
 	if f, ok := c.File(); ok {
