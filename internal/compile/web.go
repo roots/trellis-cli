@@ -112,6 +112,14 @@ func (b *builder) certificate(s config.Site) {
 			m.NewRootFile(certPath, cert, 0o644, stack.NginxReload),
 			m.NewFile(keyPath, key, 0o600, "root", "root", stack.NginxReload).AsSensitive(),
 		)
+	case s.HTTPS.Mode == config.HTTPSSelfSigned && b.env.Name == config.DevelopmentEnv && b.in.DevCerts[s.Name].Cert != "":
+		// Signed by your machine's development CA, which your browser
+		// trusts.
+		c := b.in.DevCerts[s.Name]
+		b.Add(
+			m.NewRootFile(certPath, c.Cert, 0o644, stack.NginxReload),
+			m.NewFile(keyPath, c.Key, 0o600, "root", "root", stack.NginxReload).AsSensitive(),
+		)
 	case s.HTTPS.On():
 		provider := m.CertSelfSigned
 		email := ""

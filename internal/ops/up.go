@@ -10,6 +10,7 @@ import (
 
 	"github.com/roots/trellis-cli/v2/internal/app"
 	"github.com/roots/trellis-cli/v2/internal/config"
+	"github.com/roots/trellis-cli/v2/internal/devca"
 	"github.com/roots/trellis-cli/v2/internal/devvm"
 	"github.com/roots/trellis-cli/v2/internal/engine"
 	"github.com/roots/trellis-cli/v2/internal/remote"
@@ -28,6 +29,11 @@ type UpResult struct {
 	Hosts []string `json:"hosts,omitempty"`
 	// Applied is set when trellis.yml had changes for the VM.
 	Applied *Applied `json:"applied,omitempty"`
+	// CA is this machine's development CA certificate, which signs the
+	// sites' certificates; TrustedCA is set when up made the system trust
+	// it.
+	CA        string `json:"ca"`
+	TrustedCA bool   `json:"trusted_ca,omitempty"`
 	// SetUp are the sites set up in the VM (WordPress: composer install).
 	SetUp []string  `json:"set_up,omitempty"`
 	Sites []SiteURL `json:"sites"`
@@ -41,8 +47,9 @@ type SiteURL struct {
 
 // UpOptions changes what up does.
 type UpOptions struct {
-	// NoHosts leaves /etc/hosts alone.
-	NoHosts bool
+	// NoHosts leaves /etc/hosts alone; NoTrust leaves the system's trusted
+	// certificates alone (the development CA is still made and used).
+	NoHosts, NoTrust bool
 }
 
 // UpProgress reports up's steps as they happen.
@@ -143,6 +150,10 @@ func Up(ctx context.Context, f *app.Factory, opts UpOptions, progress UpProgress
 		}
 	}
 
+	if err := trustCA(ctx, f, opts, res, progress); err != nil {
+		return nil, err
+	}
+
 	targets, err := Plan(ctx, f, []string{config.DevelopmentEnv})
 	if err != nil {
 		return nil, err
@@ -166,6 +177,33 @@ func Up(ctx context.Context, f *app.Factory, opts UpOptions, progress UpProgress
 		}
 	}
 	return res, nil
+}
+
+// trustCA makes this machine's development CA, the first time, and has the
+// system trust it, once: development's certificates are signed by it.
+func trustCA(ctx context.Context, f *app.Factory, opts UpOptions, res *UpResult, progress UpProgress) error {
+	host, _ := os.Hostname()
+	ca, created, err := devca.Ensure(f.CADir(), f.Getenv("USER")+"@"+host, f.Now())
+	if err != nil {
+		return fmt.Errorf("the development CA: %w", err)
+	}
+	res.CA = ca.CertPath()
+	if created {
+		progress.Step("Created this machine's development CA (%s): it signs every project's development certificates.", ca.CertPath())
+	}
+	t := f.Truster()
+	if opts.NoTrust || t.Trusted(ca) {
+		return nil
+	}
+	progress.Step("Trusting the development CA in the System keychain, so browsers trust https:// in development (sudo may ask for your password)…")
+	if err := t.Trust(ctx, ca); err != nil {
+		return err
+	}
+	res.TrustedCA = true
+	if !t.Trusted(ca) {
+		f.Warn("the System keychain has the development CA, but certificates it signs still aren't trusted; see %s", ca.CertPath())
+	}
+	return nil
 }
 
 // devSetup runs what the site's type needs before it runs from your files

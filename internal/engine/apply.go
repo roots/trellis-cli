@@ -619,12 +619,15 @@ func (r *run) pruneOne(res manifest.Resource) error {
 				return err
 			}
 		}
+		if r.claimed(res.File.Path) {
+			return nil
+		}
 		if err := r.backupFile(res.File.Path); err != nil {
 			return err
 		}
 		return r.h.Remove(res.File.Path)
 	case manifest.KindDownload:
-		return r.h.Remove(res.Download.Path)
+		return r.remove(res.Download.Path)
 	case manifest.KindService:
 		r.stopped[res.Service.Unit] = true
 		_, err := r.h.Run(r.ctx, host.Cmd{Argv: []string{"systemctl", "disable", "--now", res.Service.Unit}})
@@ -636,9 +639,33 @@ func (r *run) pruneOne(res manifest.Resource) error {
 		if res.Cert.Provider == manifest.CertLetsEncrypt {
 			_, _ = r.h.Run(r.ctx, host.Cmd{Argv: []string{"certbot", "delete", "--non-interactive", "--cert-name", res.Name}})
 		}
-		return errors.Join(r.h.Remove(res.Cert.CertPath), r.h.Remove(res.Cert.KeyPath))
+		return errors.Join(r.remove(res.Cert.CertPath), r.remove(res.Cert.KeyPath))
 	}
 	return nil
+}
+
+// claimed reports whether a desired resource of another kind writes path
+// (a site's certificate turned from issued into plain files): pruning the
+// old resource must leave what the new one wrote.
+func (r *run) claimed(path string) bool {
+	for i := range r.desired.Resources {
+		d := &r.desired.Resources[i]
+		switch {
+		case d.File != nil && !d.File.Absent && d.File.Path == path,
+			d.Download != nil && d.Download.Path == path,
+			d.Cert != nil && (d.Cert.CertPath == path || d.Cert.KeyPath == path):
+			return true
+		}
+	}
+	return false
+}
+
+// remove deletes a pruned resource's path unless a desired one claims it.
+func (r *run) remove(path string) error {
+	if r.claimed(path) {
+		return nil
+	}
+	return r.h.Remove(path)
 }
 
 func (r *run) stopUnit(unit string) error {

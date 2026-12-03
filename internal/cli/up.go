@@ -18,11 +18,15 @@ func newUp(f *app.Factory) *cobra.Command {
 		Long: `Starts the development VM, creating it the first time, with each site's
 files mounted where the server serves them from: edits show up at once.
 
-It points the sites' development domains at the VM in /etc/hosts (sudo
-may ask for your password) and applies trellis.yml to the VM when anything
-changed. Then it sets up sites that need it, in the VM with the server's
-PHP: Bedrock gets composer install when it has no vendor/ yet. After
-that, run Composer yourself, here or with trellis exec development.`,
+It points the sites' development domains at the VM in /etc/hosts. The
+first time, it has your Mac trust this machine's development CA, which
+signs every project's development certificates, so browsers trust
+https:// in development (sudo may ask for your password for both).
+
+It applies trellis.yml to the VM when anything changed, then sets up sites
+that need it, in the VM with the server's PHP: Bedrock gets composer
+install when it has no vendor/ yet. After that, run Composer yourself,
+here or with trellis exec development.`,
 		Example: examples("trellis up", "trellis down"),
 		Args:    needEnv(0, 0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -47,7 +51,9 @@ that, run Composer yourself, here or with trellis exec development.`,
 		},
 	}
 	cmd.Flags().BoolVar(&opts.NoHosts, "no-hosts", false, "Leave /etc/hosts alone")
+	cmd.Flags().BoolVar(&opts.NoTrust, "no-trust", false, "Leave the system's trusted certificates alone")
 	_ = cmd.Flags().MarkHidden("no-hosts")
+	_ = cmd.Flags().MarkHidden("no-trust")
 	return cmd
 }
 

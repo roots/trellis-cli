@@ -9,7 +9,9 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/roots/trellis-cli/v2/internal/compile"
 	"github.com/roots/trellis-cli/v2/internal/config"
+	"github.com/roots/trellis-cli/v2/internal/devca"
 	"github.com/roots/trellis-cli/v2/internal/devvm"
 	"github.com/roots/trellis-cli/v2/internal/github"
 	"github.com/roots/trellis-cli/v2/internal/lock"
@@ -47,6 +49,9 @@ type Factory struct {
 	// and Composer and wp-cli.
 	KeyFetcher lock.KeyFetcher
 	Tools      lock.ToolResolver
+	// CATrust makes this machine trust the development CA (nil: macOS's
+	// System keychain).
+	CATrust devca.Truster
 
 	project *project.Project
 	// limaVMs are VMs this run already looked up (trellis up), so its
@@ -130,8 +135,41 @@ func (f *Factory) Project() (*project.Project, error) {
 		}
 		return nil, err
 	}
+	p.DevCerts = f.devCerts
 	f.project = p
 	return p, nil
+}
+
+// CADir is where this machine's development CA lives.
+func (f *Factory) CADir() string { return filepath.Join(ConfigDir(), "ca") }
+
+// Truster trusts the development CA on this machine.
+func (f *Factory) Truster() devca.Truster {
+	if f.CATrust != nil {
+		return f.CATrust
+	}
+	return devca.Keychain{Exec: f.Exec, In: f.IO.In, Out: f.IO.ErrOut, Now: f.Now}
+}
+
+// devCerts signs development's self-signed sites' certificates with the
+// development CA, once there is one (trellis up makes it).
+func (f *Factory) devCerts(e *config.Environment) (map[string]compile.Cert, error) {
+	ca, err := devca.Load(f.CADir())
+	if ca == nil || err != nil {
+		return nil, err
+	}
+	certs := map[string]compile.Cert{}
+	for _, s := range e.Sites {
+		if s.HTTPS.Mode != config.HTTPSSelfSigned {
+			continue
+		}
+		c, k, err := ca.Issue(compile.DevCertDomains(s), f.Now())
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", s.Name, err)
+		}
+		certs[s.Name] = compile.Cert{Cert: c, Key: k}
+	}
+	return certs, nil
 }
 
 // findAnsibleProject looks from dir up for Ansible Trellis: group_vars/

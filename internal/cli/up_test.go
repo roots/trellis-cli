@@ -2,7 +2,9 @@ package cli_test
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -10,9 +12,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/roots/trellis-cli/v2/internal/devca"
 	"github.com/roots/trellis-cli/v2/internal/remote/remotetest"
 )
 
@@ -176,12 +180,35 @@ func TestUpAndDown(t *testing.T) {
 	if e.host.Files["/srv/www/example.com/current/.env"] == nil {
 		t.Error("development's .env isn't in the mounted site")
 	}
+	// The development CA was made, trusted, and signed the site's
+	// certificate.
+	if !strings.Contains(r.err, "Trusting the development CA") || len(e.trust.trusted) != 1 {
+		t.Errorf("the CA wasn't trusted: %v\n%s", e.trust.trusted, r.err)
+	}
+	ca, err := devca.Load(filepath.Join(os.Getenv("TRELLIS_CONFIG_DIR"), "ca"))
+	if err != nil || ca == nil {
+		t.Fatalf("no development CA: %v", err)
+	}
+	crt := e.host.Files["/etc/nginx/ssl/example.com.crt"]
+	if crt == nil {
+		t.Fatal("no certificate for example.com")
+	}
+	block, _ := pem.Decode(crt.Data)
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	roots := x509.NewCertPool()
+	roots.AddCert(ca.Cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: "example.test", CurrentTime: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)}); err != nil {
+		t.Errorf("example.com's certificate isn't the CA's: %v", err)
+	}
 
 	// Again: nothing to do, and no sudo.
 	sudos := m.sudos
 	r = e.run("up")
 	r.want(t, 0, "is up at 192.168.105.4")
-	if strings.Contains(r.out, "Applied") || m.sudos != sudos || strings.Contains(r.err, "Starting") || len(m.composer) != 1 {
+	if strings.Contains(r.out, "Applied") || m.sudos != sudos || strings.Contains(r.err, "Starting") || len(m.composer) != 1 || strings.Contains(r.err, "Trusting") {
 		t.Errorf("a second up did something:\n%s%s", r.out, r.err)
 	}
 	// Development's commands reach the VM without --lima.

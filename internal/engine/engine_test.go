@@ -41,11 +41,42 @@ func compileEnv(t testing.TB, proj, env string, mutate func(*config.Environment)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ms, err := compile.Compile(compile.Input{Env: e, Lock: p.Lock, Secrets: sec, Project: osDirFS(p.Root)})
+	in := compile.Input{Env: e, Lock: p.Lock, Secrets: sec, Project: osDirFS(p.Root)}
+	if devCerts != nil {
+		in.DevCerts = devCerts
+	}
+	ms, err := compile.Compile(in)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return ms
+}
+
+// devCerts, when set, are development's certificates for compileEnv.
+var devCerts map[string]compile.Cert
+
+// A development site's certificate goes from self-signed (made on the
+// server) to the development CA's (plain files at the same paths): the old
+// certificate's prune must not delete the new files.
+func TestSelfSignedToDevCA(t *testing.T) {
+	h := newFake()
+	converge(t, h, compileEnv(t, "minimal", "development", nil))
+
+	devCerts = map[string]compile.Cert{"example.com": {Cert: "CA CERT", Key: "CA KEY"}}
+	defer func() { devCerts = nil }()
+	m := compileEnv(t, "minimal", "development", nil)
+	p := converge(t, h, m)
+	if !strings.Contains(describe(p), "prune") {
+		t.Fatalf("the self-signed certificate wasn't pruned:\n%s", describe(p))
+	}
+	for path, want := range map[string]string{"/etc/nginx/ssl/example.com.crt": "CA CERT", "/etc/nginx/ssl/example.com.key": "CA KEY"} {
+		if f := h.Files[path]; f == nil || string(f.Data) != want {
+			t.Errorf("%s = %v, want %q", path, f, want)
+		}
+	}
+	if p, _ := plan(t, h, m); !p.Empty() {
+		t.Errorf("not converged:\n%s", describe(p))
+	}
 }
 
 func plan(t testing.TB, h *hosttest.Fake, m *manifest.Manifest) (*engine.Plan, *state.Observed) {

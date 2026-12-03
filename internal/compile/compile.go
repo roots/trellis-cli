@@ -31,6 +31,23 @@ type Input struct {
 	Environments []string
 	// Version is the trellis-cli version, used for ejected-template checks.
 	Version string
+	// DevCerts are development sites' certificates from this machine's
+	// development CA (trellis up), by site name. A development site
+	// without one gets a self-signed certificate made on the server.
+	DevCerts map[string]Cert
+}
+
+// Cert is a certificate (with any intermediates) and its private key, PEM.
+type Cert struct{ Cert, Key string }
+
+// DevCertDomains are the names a development site's certificate covers:
+// its domains, and every subdomain for a subdomain multisite.
+func DevCertDomains(s config.Site) []string {
+	d := s.Domains()
+	if s.Multisite.Mode == "subdomains" {
+		d = append(d, "*."+s.Domain)
+	}
+	return d
 }
 
 // Compile returns the environment's finalized manifest (one server per

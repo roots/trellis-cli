@@ -3,11 +3,15 @@ Usage: trellis up [options]
 Starts the development VM, creating it the first time, with each site's
 files mounted where the server serves them from: edits show up at once.
 
-It points the sites' development domains at the VM in /etc/hosts (sudo
-may ask for your password) and applies trellis.yml to the VM when anything
-changed. Then it sets up sites that need it, in the VM with the server's
-PHP: Bedrock gets composer install when it has no vendor/ yet. After
-that, run Composer yourself, here or with trellis exec development.
+It points the sites' development domains at the VM in /etc/hosts. The
+first time, it has your Mac trust this machine's development CA, which
+signs every project's development certificates, so browsers trust
+https:// in development (sudo may ask for your password for both).
+
+It applies trellis.yml to the VM when anything changed, then sets up sites
+that need it, in the VM with the server's PHP: Bedrock gets composer
+install when it has no vendor/ yet. After that, run Composer yourself,
+here or with trellis exec development.
 
 Examples
   trellis up

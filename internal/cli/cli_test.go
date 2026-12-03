@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"flag"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/roots/trellis-cli/v2/internal/app"
 	"github.com/roots/trellis-cli/v2/internal/cli"
+	"github.com/roots/trellis-cli/v2/internal/devca"
 	"github.com/roots/trellis-cli/v2/internal/github"
 	"github.com/roots/trellis-cli/v2/internal/host/hosttest"
 	"github.com/roots/trellis-cli/v2/internal/lock"
@@ -38,6 +40,8 @@ type env struct {
 	github github.Client
 	keys   lock.KeyFetcher
 	tools  lock.ToolResolver
+	// trust stands in for the System keychain (up).
+	trust fakeTrust
 }
 
 // newEnv copies a test project into site/trellis/ of a temporary
@@ -50,7 +54,23 @@ func newEnv(t *testing.T, project string) *env {
 		t.Fatal(err)
 	}
 	h := hosttest.New()
+	// Your own Trellis settings and development CA stay out of tests.
+	t.Setenv("TRELLIS_CONFIG_DIR", filepath.Join(root, "config"))
 	return &env{t: t, dir: dir, host: h, ssh: remotetest.New(h, "root", "web"), getenv: map[string]string{}}
+}
+
+// fakeTrust stands in for the System keychain: it records what it was
+// asked to trust.
+type fakeTrust struct{ trusted map[string]bool }
+
+func (f *fakeTrust) Trusted(ca *devca.CA) bool { return f.trusted[ca.CertPath()] }
+
+func (f *fakeTrust) Trust(_ context.Context, ca *devca.CA) error {
+	if f.trusted == nil {
+		f.trusted = map[string]bool{}
+	}
+	f.trusted[ca.CertPath()] = true
+	return nil
 }
 
 type run struct {
@@ -79,6 +99,7 @@ func (e *env) run(args ...string) run {
 		GitHub:     e.github,
 		KeyFetcher: e.keys,
 		Tools:      e.tools,
+		CATrust:    &e.trust,
 	}
 	code := cli.Execute(f, append([]string{"-C", e.dir}, args...))
 	return run{out.String(), errOut.String(), code}

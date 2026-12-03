@@ -14,9 +14,9 @@ show, secrets, lock and eject.
 
 Phase 1 so far: `up` and `down` (macOS; the VM is trellis-<first site>,
 with each site's source mounted at /srv/www/<site>/current and .env written
-there; a site without vendor/ gets composer install in the VM). Development commands reach that VM without --lima. Still to come
-in phase 1: the dev CA (certificates are self-signed until then), Mailpit,
-Linux hosts, and open, wp, logs, ssh and db.
+there; a site without vendor/ gets composer install in the VM). Development commands reach that VM without --lima. The development
+CA signs the sites' certificates. Still to come in phase 1: Mailpit, Linux
+hosts, and open, wp, logs, ssh and db.
 
 Pulled forward from phase 3: `new` and `init`, with SSH key detection.
 `trellis new example.com && cd example.com && trellis up` works from
@@ -393,9 +393,11 @@ setup-trellis-cli needs a v2 that installs 2.x without Python or Ansible.
 1. **Framework:** cobra (recommended) or keep hashicorp/cli.
 2. **Release:** 2.0 with 1.x maintained for Ansible projects, and for how
    long.
-3. **Development HTTPS:** one local CA per machine (recommended: trust it
-   once and every project's certificates work), or trusting each site's
-   self-signed certificate the way `pkg/trust` does today.
+3. **Development HTTPS (decided, built):** one development CA per machine
+   (`~/.config/trellis/ca/`), which the first `up` has the System keychain
+   trust. Your machine signs each development site's certificate (820
+   days: macOS refuses more than 825 from a CA you trust yourself) and
+   keeps it for reuse, so plans stay stable; the VM gets plain files.
 4. **Development code (decided):** mount the site as `current`, and the
    first `up` runs `composer install` in the VM, as web, after the apply:
    your machine needs neither PHP nor Composer, and the server's PHP checks

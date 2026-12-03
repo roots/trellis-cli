@@ -27,6 +27,9 @@ type Project struct {
 	Root   string
 	Config *config.Config
 	Lock   *lock.Lock
+	// DevCerts returns development sites' certificates from this
+	// machine's development CA (nil when there's no CA).
+	DevCerts func(e *config.Environment) (map[string]compile.Cert, error)
 }
 
 // Open finds trellis.yml from dir upwards and loads it with its lockfile.
@@ -178,14 +181,20 @@ func (p *Project) Compile(env, version string, keys secrets.Keys) (*Compiled, er
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", f.Path, err)
 	}
-	ms, err := compile.Compile(compile.Input{
+	in := compile.Input{
 		Env:          e,
 		Lock:         p.Lock,
 		Secrets:      sec,
 		Project:      os.DirFS(p.Root),
 		Environments: p.Config.EnvironmentNames(),
 		Version:      version,
-	})
+	}
+	if env == config.DevelopmentEnv && p.DevCerts != nil {
+		if in.DevCerts, err = p.DevCerts(e); err != nil {
+			return nil, fmt.Errorf("development certificates: %w", err)
+		}
+	}
+	ms, err := compile.Compile(in)
 	if err != nil {
 		return nil, fmt.Errorf("compile %s:\n%w", env, err)
 	}
