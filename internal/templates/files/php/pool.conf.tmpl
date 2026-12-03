@@ -16,6 +16,11 @@ pm.max_requests = {{ .FPM.MaxRequests }}
 
 chdir = /srv/www/{{ .Site.Name }}
 php_admin_value[open_basedir] = /srv/www/{{ .Site.Name }}:/tmp:/usr/share/php
+; PHP's errors go to the journal, tagged for the site (trellis logs). As
+; admin values, a site can't send them elsewhere (WP_DEBUG_LOG).
+php_admin_flag[log_errors] = on
+php_admin_value[error_log] = syslog
+php_admin_value[syslog.ident] = {{ .Site.LogTag "php" }}
 {{- range .INI }}
 php_admin_value[{{ .Key }}] = {{ .Value }}
 {{- end }}

@@ -13,6 +13,8 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -510,6 +512,24 @@ func (s Site) DBUser() string {
 		u = u[:32]
 	}
 	return u
+}
+
+// LogSiteField is the journal field on a site's own units' logs
+// (LogExtraFields=), e.g. WP-Cron's: trellis logs finds them by it.
+const LogSiteField = "TRELLIS_SITE"
+
+// LogTag is the journal identifier (SYSLOG_IDENTIFIER) of what source
+// (nginx, php) logs for the site: <site>_<source>, with the site name's
+// dots and hyphens as underscores (nginx allows no others), shortened
+// with a hash of the name to fit nginx's 32 characters.
+func (s Site) LogTag(source string) string {
+	base := identifier(s.Name)
+	if len(base)+1+len(source) <= 32 {
+		return base + "_" + source
+	}
+	sum := sha256.Sum256([]byte(s.Name))
+	hash := hex.EncodeToString(sum[:4])
+	return base[:32-len(source)-len(hash)-2] + "_" + hash + "_" + source
 }
 
 func identifier(s string) string {

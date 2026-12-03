@@ -10,6 +10,7 @@ Develop
   open [env] [site] [name]   Open a site, its admin or a shortcut in your browser
   wp [env] [site] <command>  Run WP-CLI (in development unless you name an environment)
   db [env] [site]            Open a site's database: a mysql prompt, or --tunnel for your SQL app
+  logs [env] [site]          Show a site's errors and events: nginx, PHP, WP-Cron (-f to follow)
   ssh [env] [-- <command>]   Log in to a server (as admin; --as web or root)
   exec <env> [site] -- <cmd> Run a command on a server, in the site's release, as web
 

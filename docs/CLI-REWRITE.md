@@ -22,8 +22,12 @@ trellis.cli.yml did; `db --tunnel` forwards a local port to MariaDB's
 socket for any SQL app. Development's mail goes to Mailpit: msmtp (the
 system's sendmail) hands it over, Mailpit runs as a sandboxed service on
 127.0.0.1, and nginx serves it at https://mail.<first site> with a dev CA
-certificate. Development no longer inherits server.mail. Still to come in
-phase 1: logs and Linux hosts.
+certificate. Development no longer inherits server.mail. `logs` reads a
+site's errors and events from the journal, where nginx's errors, PHP's
+errors and PHP-FPM's messages now go, tagged per site (WP-Cron's units
+carry a TRELLIS_SITE field); requests stay in gzipped access logs (the
+journal took 44 times the space) and `--access` merges them into the same
+timeline by nginx's $msec. Still to come in phase 1: Linux hosts.
 
 Pulled forward from phase 3: `new` and `init`, with SSH key detection.
 `trellis new example.com && cd example.com && trellis up` works from

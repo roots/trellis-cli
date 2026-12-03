@@ -1,5 +1,5 @@
 # server 198.51.100.7 (web, debian-13)
-# hash d0b7785d56d820f2ff836ab725432559026949550bb0ae663b28e53e6921daf5
+# hash 4f9c8f0a0b189b3ac2577df2ae46d1722ded81ff1d4d785a13d314d06f9222a4
 # warning: composer latest-2.x is not pinned in trellis.lock (run `trellis lock`)
 # warning: wp-cli 2.12.0 is not pinned in trellis.lock (run `trellis lock`)
 
@@ -200,7 +200,7 @@ file          /etc/nginx/nginx.conf 0644 root:root
     │ worker_processes auto;
     │ worker_rlimit_nofile 8192;
     │ pid /run/nginx.pid;
-    │ error_log /var/log/nginx/error.log warn;
+    │ error_log syslog:server=unix:/dev/log,tag=nginx,nohostname warn;
     │ 
     │ events {
     │   worker_connections 8000;
@@ -268,7 +268,7 @@ file          /etc/nginx/nginx.conf 0644 root:root
     │ 
     │   log_format main '$remote_addr - $remote_user [$time_local] "$request" '
     │                   '$status $body_bytes_sent "$http_referer" '
-    │                   '"$http_user_agent" "$http_x_forwarded_for"';
+    │                   '"$http_user_agent" "$http_x_forwarded_for" $msec';
     │   access_log /var/log/nginx/access.log main;
     │ 
     │   keepalive_timeout 20s;
@@ -347,7 +347,8 @@ file          /etc/nginx/sites/example.com.conf 0644 root:root
     │   server_name example.com;
     │ 
     │   access_log /srv/www/example.com/logs/access.log main;
-    │   error_log  /srv/www/example.com/logs/error.log;
+    │   # Errors go to the journal, tagged for the site (trellis logs).
+    │   error_log  syslog:server=unix:/dev/log,tag=example_com_nginx,nohostname;
     │ 
     │   root  /srv/www/example.com/current/web;
     │   index index.php index.htm index.html;
@@ -470,7 +471,10 @@ file          /etc/php/8.4/fpm/php-fpm.conf 0644 root:root
     │ ; Managed by Trellis. Pools are in pool.d/.
     │ [global]
     │ pid = /run/php/php8.4-fpm.pid
-    │ error_log = /var/log/php8.4-fpm.log
+    │ ; PHP-FPM's own messages ("[pool example.com] server reached
+    │ ; pm.max_children") go to the journal.
+    │ error_log = syslog
+    │ syslog.ident = php-fpm
     │ log_level = notice
     │ ; On reload (every deploy), let in-flight requests finish instead of
     │ ; killing them.
@@ -496,6 +500,11 @@ file          /etc/php/8.4/fpm/pool.d/example.com.conf 0644 root:root
     │ 
     │ chdir = /srv/www/example.com
     │ php_admin_value[open_basedir] = /srv/www/example.com:/tmp:/usr/share/php
+    │ ; PHP's errors go to the journal, tagged for the site (trellis logs). As
+    │ ; admin values, a site can't send them elsewhere (WP_DEBUG_LOG).
+    │ php_admin_flag[log_errors] = on
+    │ php_admin_value[error_log] = syslog
+    │ php_admin_value[syslog.ident] = example_com_php
 file          /etc/php/8.4/fpm/pool.d/www.conf (absent)
               ↳ reload php8.4-fpm.service (check: php-fpm8.4 -t)
 file          /etc/ssh/sshd_config.d/10-trellis.conf 0644 root:root
@@ -577,6 +586,10 @@ file          /etc/systemd/system/wp-cron-example-com.service 0644 root:root
     │ 
     │ [Service]
     │ Type=oneshot
+    │ # Tags its logs, and systemd's about it, with the site (trellis logs).
+    │ LogExtraFields=TRELLIS_SITE=example.com
+    │ # Nothing to run until WordPress is installed: skipped, not failed.
+    │ ExecCondition=/usr/local/bin/wp core is-installed
     │ User=web
     │ Group=www-data
     │ WorkingDirectory=/srv/www/example.com/current

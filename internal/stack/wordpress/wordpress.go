@@ -85,7 +85,7 @@ func (Stack) Site(b stack.Builder, s config.Site) {
 
 	// WP-Cron via a systemd timer instead of cron or page loads.
 	unit := "wp-cron-" + stack.UnitName(s.Name)
-	data := map[string]any{"Site": s, "Sandbox": php.Sandbox(b)}
+	data := map[string]any{"Site": s, "Sandbox": php.Sandbox(b), "LogField": config.LogSiteField}
 	b.Add(
 		m.NewRootFile("/etc/systemd/system/"+unit+".service", b.Render("systemd/wp-cron.service", data), 0o644, stack.DaemonReload),
 		m.NewRootFile("/etc/systemd/system/"+unit+".timer", b.Render("systemd/wp-cron.timer", data), 0o644, stack.DaemonReload, m.RestartUnit(unit+".timer")),

@@ -80,7 +80,7 @@ func NewRoot(f *app.Factory) *cobra.Command {
 	cobra.EnableCommandSorting = false
 	root.AddGroup(groups...)
 	root.AddCommand(
-		newNew(f), newInit(f), newUp(f), newDown(f), newOpen(f), newWP(f), newDB(f), newSSH(f), newExec(f),
+		newNew(f), newInit(f), newUp(f), newDown(f), newOpen(f), newWP(f), newDB(f), newLogs(f), newSSH(f), newExec(f),
 		newDeploy(f), newRollback(f), newPlan(f, false), newPlan(f, true),
 		newServer(f),
 		newCheck(f), newShow(f), newSecrets(f), newLock(f), newEject(f),

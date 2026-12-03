@@ -5,6 +5,10 @@ ConditionPathExists=/srv/www/{{ .Site.Name }}/current
 
 [Service]
 Type=oneshot
+# Tags its logs, and systemd's about it, with the site (trellis logs).
+LogExtraFields={{ .LogField }}={{ .Site.Name }}
+# Nothing to run until WordPress is installed: skipped, not failed.
+ExecCondition=/usr/local/bin/wp core is-installed
 User=web
 Group=www-data
 WorkingDirectory=/srv/www/{{ .Site.Name }}/current

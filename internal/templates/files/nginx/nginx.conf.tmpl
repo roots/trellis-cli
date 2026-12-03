@@ -4,7 +4,7 @@ user www-data www-data;
 worker_processes auto;
 worker_rlimit_nofile 8192;
 pid /run/nginx.pid;
-error_log /var/log/nginx/error.log warn;
+error_log syslog:server=unix:/dev/log,tag=nginx,nohostname warn;
 
 events {
   worker_connections 8000;
@@ -81,7 +81,7 @@ http {
 
   log_format main '$remote_addr - $remote_user [$time_local] "$request" '
                   '$status $body_bytes_sent "$http_referer" '
-                  '"$http_user_agent" "$http_x_forwarded_for"';
+                  '"$http_user_agent" "$http_x_forwarded_for" $msec';
   access_log /var/log/nginx/access.log main;
 
   keepalive_timeout 20s;

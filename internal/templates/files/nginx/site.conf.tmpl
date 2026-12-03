@@ -61,7 +61,8 @@ server {
   server_name {{ .Site.Domain }}{{ if .Subdomains }} *.{{ .Site.Domain }}{{ end }};
 
   access_log {{ $root }}/logs/access.log main;
-  error_log  {{ $root }}/logs/error.log;
+  # Errors go to the journal, tagged for the site (trellis logs).
+  error_log  syslog:server=unix:/dev/log,tag={{ .Site.LogTag "nginx" }},nohostname;
 
   root  {{ $root }}/current/web;
   index index.php index.htm index.html;

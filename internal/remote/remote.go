@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/roots/trellis-cli/v2/internal/agent"
 	"github.com/roots/trellis-cli/v2/internal/agentbin"
@@ -38,6 +39,10 @@ type OSExec struct{}
 func (OSExec) Run(ctx context.Context, argv []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	// An ssh that shares a connection (ControlMaster) hands its output to
+	// the shared connection's process, which keeps it open after ssh is
+	// stopped (Ctrl-C): don't wait for that output for long.
+	cmd.WaitDelay = time.Second
 	return cmd.Run()
 }
 
@@ -99,6 +104,17 @@ func (t Target) String() string { return t.User + "@" + t.Host }
 type SSH struct {
 	Exec    Exec
 	Options []string // extra -o options
+	// Own gives each command a connection of its own instead of the
+	// shared one: for commands that run until stopped (logs -f), whose
+	// end a shared connection doesn't reliably pass on to the server.
+	Own bool
+}
+
+// OwnConnection is s, with a connection of its own per command.
+func (s *SSH) OwnConnection() *SSH {
+	c := *s
+	c.Own = true
+	return &c
 }
 
 func NewSSH() *SSH { return &SSH{Exec: OSExec{}} }
@@ -112,15 +128,15 @@ func NewSSH() *SSH { return &SSH{Exec: OSExec{}} }
 // connection whose server went away (a hard reboot) within 30 seconds; ssh
 // opens a new one when the old one is gone.
 func (s *SSH) Argv(t Target, remote string) []string {
-	argv := []string{"ssh",
-		"-o", "BatchMode=yes",
-		"-o", "ConnectTimeout=10",
-		"-o", "ControlMaster=auto",
-		"-o", "ControlPath=~/.ssh/trellis-%C",
-		"-o", "ControlPersist=10m",
+	mux := []string{"-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/trellis-%C", "-o", "ControlPersist=10m"}
+	if s.Own {
+		mux = []string{"-o", "ControlMaster=no", "-o", "ControlPath=none"}
+	}
+	argv := append([]string{"ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"}, mux...)
+	argv = append(argv,
 		"-o", "ServerAliveInterval=10",
 		"-o", "ServerAliveCountMax=3",
-	}
+	)
 	for _, o := range s.Options {
 		argv = append(argv, "-o", o)
 	}

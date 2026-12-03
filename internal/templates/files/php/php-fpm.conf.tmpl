@@ -1,7 +1,10 @@
 ; Managed by Trellis. Pools are in pool.d/.
 [global]
 pid = /run/php/php{{ .Version }}-fpm.pid
-error_log = /var/log/php{{ .Version }}-fpm.log
+; PHP-FPM's own messages ("[pool example.com] server reached
+; pm.max_children") go to the journal.
+error_log = syslog
+syslog.ident = php-fpm
 log_level = notice
 ; On reload (every deploy), let in-flight requests finish instead of
 ; killing them.

@@ -1,0 +1,32 @@
+Usage: trellis logs [env] [site] [options]
+
+Shows a site's logs on the environment's server (development's VM unless
+you name an environment), oldest first, in one timeline:
+
+  nginx    nginx's errors for the site
+  php      PHP's errors (warnings, fatals, uncaught exceptions)
+  fpm      PHP-FPM's own messages about the site's pool
+  cron     WP-Cron's runs and their output
+
+With --access, the site's requests are in the timeline too. They're kept in
+its access log; everything else is in the server's journal.
+
+The first argument is an environment only if trellis.yml has one by that
+name, and the next a site only if the environment has it. --json prints
+one object per line.
+
+Options
+      --access            Include the site's requests (its access log)
+  -f, --follow            Keep showing new entries as they come (Ctrl-C stops)
+      --grep expression   Only entries matching a regular expression
+      --level level       Only entries at level or worse: err, warning, notice, info
+  -n, --lines n           Show the last n entries first (0 with -f: only new ones) (default 100)
+      --server            The whole server's journal, not one site's
+      --since span        Only entries from the last span: 30m, 2h, 1d
+
+Examples
+  trellis logs
+  trellis logs production -f
+  trellis logs production --level err --since 1h
+  trellis logs production shop.example.com --access --grep checkout
+  trellis logs production --server --level warning

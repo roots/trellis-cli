@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -590,5 +591,20 @@ environments:
 	c, _ = Parse([]byte(strings.Replace(yml, "development: {", "development: { server: { mail: { smtp: sandbox.example.com:2525 } },", 1)))
 	if e, err := c.Resolve("development"); err != nil || e.Server.Mail == nil || e.Server.Mail.SMTP != "sandbox.example.com:2525" {
 		t.Errorf("development's own mail: %+v %v", e, err)
+	}
+}
+
+// Log tags are what nginx allows: letters, digits and underscores, at
+// most 32 characters, and distinct for distinct sites.
+func TestLogTag(t *testing.T) {
+	short := Site{Name: "shop.example-store.co.uk"}
+	if got := short.LogTag("nginx"); got != "shop_example_store_co_uk_nginx" {
+		t.Errorf("tag = %q", got)
+	}
+	a := Site{Name: "a-very-long-subdomain.of-a-very-long-domain.example.com"}
+	b := Site{Name: "a-very-long-subdomain.of-a-very-long-domain.example.org"}
+	ta, tb := a.LogTag("nginx"), b.LogTag("nginx")
+	if len(ta) > 32 || ta == tb || !regexp.MustCompile(`^[a-z0-9_]+$`).MatchString(ta) || !strings.HasSuffix(ta, "_nginx") {
+		t.Errorf("long tags = %q, %q", ta, tb)
 	}
 }
