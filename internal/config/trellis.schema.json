@@ -580,6 +580,17 @@
       "description": "Environments, e.g. development, staging, production. One server each.",
       "type": "object"
     },
+    "open": {
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean"
+        ]
+      },
+      "description": "Shortcuts for `trellis open \u003cname\u003e`, beside the built-in site, admin and mail: a URL (https://analytics.google.com/…), or a path on the site starting with / (opened in whichever environment you name).",
+      "type": "object"
+    },
     "server": {
       "$ref": "#/$defs/Server",
       "description": "Server settings for every environment (each environment's server overrides them)."

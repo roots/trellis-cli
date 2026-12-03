@@ -344,6 +344,30 @@ func (s *SSH) Upload(ctx context.Context, t Target, data []byte, sha256hex, path
 	return s.Run(ctx, t, sudo(t)+"sh -c "+shellQuote(script), bytes.NewReader(data), io.Discard)
 }
 
+// Forward holds a port forward from local (an address on this machine)
+// to remote (an address, or a socket path, as t's server sees it) until
+// ctx ends or ssh exits. It has a connection of its own, not the shared
+// one: a forward a shared connection holds would outlive the command.
+func (s *SSH) Forward(ctx context.Context, t Target, local, remote string, stderr io.Writer) error {
+	argv := []string{"ssh", "-N",
+		"-o", "BatchMode=yes",
+		"-o", "ConnectTimeout=10",
+		"-o", "ControlMaster=no",
+		"-o", "ControlPath=none",
+		"-o", "ExitOnForwardFailure=yes",
+		"-o", "ServerAliveInterval=10",
+		"-o", "ServerAliveCountMax=3",
+	}
+	for _, o := range s.Options {
+		argv = append(argv, "-o", o)
+	}
+	if t.Port != 0 && t.Port != 22 {
+		argv = append(argv, "-p", strconv.Itoa(t.Port))
+	}
+	argv = append(argv, "-L", local+":"+remote, t.User+"@"+t.Host)
+	return s.Exec.Run(ctx, argv, nil, io.Discard, stderr)
+}
+
 // Shell logs in to t for a person: a login shell, or argv when given, with
 // a terminal (-t) when tty. Nothing is prefixed: argv says what to become
 // (sudo -i, sudo -iu web).

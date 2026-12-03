@@ -166,6 +166,9 @@ func (Stack) Release(e *config.Environment, s config.Site) stack.Release {
 	return r
 }
 
+// AdminPath is WordPress's dashboard, where Bedrock puts WordPress (wp/).
+func (Stack) AdminPath(config.Site) string { return "/wp/wp-admin/" }
+
 // Detect recognizes a Bedrock site by its layout: its config and the
 // wp-config.php that loads it from web/.
 func (Stack) Detect(site fs.FS) bool {

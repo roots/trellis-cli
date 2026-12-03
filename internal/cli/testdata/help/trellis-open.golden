@@ -1,0 +1,24 @@
+Usage: trellis open [env] [site] [name] [options]
+
+Opens a site in your browser: in development unless you name an
+environment. name is one of:
+
+  site     the site (the default)
+  admin    its admin (WordPress: /wp/wp-admin/)
+  mail     development's mail catcher
+
+or a shortcut of your own from trellis.yml:
+
+  open:
+    analytics: https://analytics.google.com/analytics/web/#/p123
+    shop: /shop/          # a path: on the site, in the environment you name
+
+The first argument is an environment only if trellis.yml has one by that
+name, and the next a site only if the environment has it. With --json, the
+URL is printed and nothing is opened.
+
+Examples
+  trellis open
+  trellis open admin
+  trellis open production admin
+  trellis open analytics

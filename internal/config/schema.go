@@ -35,6 +35,7 @@ var schemaDescriptions = map[string]string{
 	"File.access":       "Who can log in and decrypt secrets, for every environment.",
 	"File.sites":        "Sites, keyed by name (usually the domain). Environments override per site.",
 	"File.environments": "Environments, e.g. development, staging, production. One server each.",
+	"File.open":         "Shortcuts for `trellis open <name>`, beside the built-in site, admin and mail: a URL (https://analytics.google.com/…), or a path on the site starting with / (opened in whichever environment you name).",
 
 	"Environment.host":     "The server's address (one server per environment). An environment can be declared before its server exists: commands that need the server stop until host is set. Development uses its VM (trellis up).",
 	"Environment.user":     "SSH user for provisioning (default: root). Any other user needs passwordless sudo.",

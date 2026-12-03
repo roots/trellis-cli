@@ -46,6 +46,12 @@ type Developer interface {
 	DevSetup(s config.Site) (missing string, command []string)
 }
 
+// Admin is a stack whose sites have an admin, for trellis open admin.
+type Admin interface {
+	// AdminPath is the admin's path on the site.
+	AdminPath(s config.Site) string
+}
+
 // Detector is a stack that recognizes its sites from their files, for
 // trellis init.
 type Detector interface {

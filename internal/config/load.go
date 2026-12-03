@@ -132,6 +132,9 @@ func (c *Config) Resolve(env string) (*Environment, error) {
 		s.Name, s.EnvName = name, env
 		e.Sites = append(e.Sites, s)
 	}
+	if err := c.validateOpen(); err != nil {
+		errs = append(errs, err)
+	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}

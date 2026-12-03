@@ -1,0 +1,23 @@
+Usage: trellis db [env] [site] [options]
+
+Opens a mysql prompt in the site's database, on the environment's server
+(development's VM unless you name an environment).
+
+With --tunnel, it forwards a port on this machine to the database over SSH
+and prints how to connect: any SQL app, mysqldump or script connects to
+127.0.0.1 as if the database were local. The database is never exposed to
+the network. The port is the first free one from 3307 (the same each time,
+so saved connections keep working), or --port. Ctrl-C closes it.
+
+The first argument is an environment only if trellis.yml has one by that
+name, and the next a site only if the environment has it.
+
+Options
+      --port port   The tunnel's port on this machine (default: the first free from 3307)
+      --tunnel      Forward a port on this machine to the database, for SQL apps
+
+Examples
+  trellis db
+  trellis db production
+  trellis db production --tunnel
+  trellis db staging shop.example.com --tunnel --port 3310

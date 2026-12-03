@@ -3,7 +3,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
@@ -327,6 +329,40 @@ func validateSites(e *Environment, add func(string, ...any)) {
 			}
 		}
 	}
+}
+
+// OpenBuiltins are trellis open's own shortcuts.
+var OpenBuiltins = []string{"site", "admin", "mail"}
+
+var openNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+
+// validateOpen checks the open: shortcuts. A name can't be one trellis
+// open would read as something else: a built-in, an environment or a site.
+func (c *Config) validateOpen() error {
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(c.File.Open)) {
+		v := c.File.Open[name]
+		p := "open." + name
+		switch {
+		case !openNameRe.MatchString(name):
+			errs = append(errs, fmt.Errorf("%s: names are lowercase letters, digits, - and _", p))
+		case slices.Contains(OpenBuiltins, name):
+			errs = append(errs, fmt.Errorf("%s: %s is built in", p, name))
+		case c.File.Environments[name] != nil:
+			errs = append(errs, fmt.Errorf("%s: an environment is called %s, so trellis open %s would mean it", p, name, name))
+		default:
+			if _, ok := c.File.Sites[name]; ok {
+				errs = append(errs, fmt.Errorf("%s: a site is called %s, so trellis open %s would mean it", p, name, name))
+			}
+		}
+		if strings.HasPrefix(v, "/") {
+			continue
+		}
+		if u, err := url.Parse(v); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			errs = append(errs, fmt.Errorf("%s: %q must be an http(s) URL, or a path on the site starting with /", p, v))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // IsDomain reports whether s is a valid domain name for a site.

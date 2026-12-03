@@ -29,6 +29,9 @@ type File struct {
 	Access       Access                  `yaml:"access"`
 	Sites        map[string]Site         `yaml:"sites"`
 	Environments map[string]*Environment `yaml:"environments"`
+	// Open are the project's own trellis open shortcuts: a URL, or a path
+	// (starting with /) on the site, in whichever environment.
+	Open map[string]string `yaml:"open,omitempty"`
 }
 
 // Environment is both the raw per-environment block and, after Resolve, the

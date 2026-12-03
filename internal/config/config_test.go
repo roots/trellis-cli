@@ -531,3 +531,35 @@ func TestDeployCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenShortcuts(t *testing.T) {
+	base := `
+version: 1
+access: { admins: [k] }
+sites: { a.com: { domain: a.com } }
+environments: { production: { host: 1.2.3.4 } }
+open:
+`
+	c, err := Parse([]byte(base + "  analytics: https://analytics.google.com/x\n  shop: /shop/\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Resolve("production"); err != nil {
+		t.Fatal(err)
+	}
+	for entry, want := range map[string]string{
+		"admin: /x":               "admin is built in",
+		"production: https://x.y": "an environment is called production",
+		"a.com: https://x.y":      "names are lowercase",
+		"docs: ftp://x.y":         "must be an http(s) URL",
+		"docs: example.com":       "must be an http(s) URL",
+	} {
+		c, err := Parse([]byte(base + "  " + entry + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Resolve("production"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", entry, err, want)
+		}
+	}
+}
