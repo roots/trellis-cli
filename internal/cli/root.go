@@ -82,6 +82,7 @@ func NewRoot(f *app.Factory) *cobra.Command {
 	root.AddGroup(groups...)
 	root.AddCommand(
 		newNew(f), newInit(f), newUp(f), newDown(f), newOpen(f), newWP(f), newDB(f), newLogs(f), newSSH(f), newExec(f),
+		newPull(f),
 		newStatus(f), newDeploy(f), newRollback(f), newPlan(f, false), newPlan(f, true),
 		newServer(f),
 		newCheck(f), newShow(f), newAccess(f), newSecrets(f), newLock(f), newEject(f),

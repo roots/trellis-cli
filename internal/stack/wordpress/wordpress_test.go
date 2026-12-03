@@ -77,3 +77,26 @@ func TestDetectBedrock(t *testing.T) {
 		t.Error("detected a non-Bedrock site")
 	}
 }
+
+// A replaced database is updated (unless the site does that itself), never
+// with the live database's object cache, which is emptied afterwards.
+func TestImport(t *testing.T) {
+	i := wordpress.Stack{}.Import(config.Site{})
+	if len(i.Commands) != 2 || strings.Join(i.Commands[0].Argv, " ") != "wp core update-db" || !strings.Contains(i.Commands[1].Argv[2], "wp option delete _site_transient_theme_roots") ||
+		!slices.Equal(i.Hide, []string{"web/app/object-cache.php"}) || len(i.Flush) != 1 || !strings.Contains(i.Uses, "DB_NAME") {
+		t.Errorf("%+v", i)
+	}
+	i = wordpress.Stack{}.Import(config.Site{Multisite: config.Multisite{Enabled: true}})
+	if strings.Join(i.Commands[0].Argv, " ") != "wp core update-db --network" || !strings.Contains(i.Commands[1].Argv[2], "wp network meta delete 1") {
+		t.Errorf("a network's: %+v", i.Commands)
+	}
+	off := false
+	if i = (wordpress.Stack{}).Import(config.Site{Deploy: config.SiteDeploy{UpdateDB: &off}}); len(i.Commands) != 1 {
+		t.Errorf("update_db: false: %+v", i.Commands)
+	}
+	for _, c := range append(i.Commands, i.Flush...) {
+		if !c.Optional {
+			t.Errorf("%s would stop an import", c.Name)
+		}
+	}
+}

@@ -43,6 +43,10 @@ needs them. `new` and `init`, with SSH key detection, were pulled forward.
 `trellis new example.com && cd example.com && trellis up` works from
 nothing. Environments may now be declared before their servers exist
 (`host:` is optional; commands that need the server say it's missing).
+
+Phase 4 is built: `pull`, `db export` and `db import`, with `--undo`. There's
+no `sync`, and uploads aren't copied.
+
 Site types other than WordPress are in STACKS.md.
 
 ## Starting assumptions
@@ -61,7 +65,7 @@ Site types other than WordPress are in STACKS.md.
   they never change WordPress's commands or wording:
   - `new` creates Bedrock sites only;
   - `wp` is the only type-specific command;
-  - help and docs speak WordPress ("the database and uploads");
+  - help and docs speak WordPress ("the database");
   - anything else type-specific is a hook on the site's stack.
 
 The command set from the design, for reference:
@@ -70,7 +74,7 @@ The command set from the design, for reference:
 trellis new | init
 trellis up | down | open | wp | db | logs | ssh       [env] [site]
 trellis exec <env> [site] -- <command>
-trellis pull <from> | sync <from> <to>
+trellis pull [from] [site] | db export | db import
 trellis deploy | rollback | plan | apply              <env> [site]
 trellis status                                        [env]
 trellis server create | update | reboot | console | destroy   <env>
@@ -138,8 +142,7 @@ The engineering rules:
    - **It knows about site types.** Each command declares which sites it
      applies to:
      - `wp`: WordPress sites;
-     - `db`: sites with a database;
-     - `pull` and `sync`: sites with a database or writable paths;
+     - `db` and `pull`: sites with a database;
      - everything else: every site.
    - **A site argument is needed only when more than one site fits.**
      `trellis wp production` in a project with one WordPress site and one
@@ -159,7 +162,7 @@ The engineering rules:
    | Interface | Used by |
    |---|---|
    | `DevServer` | `up` |
-   | `URLRewriter` | `pull`/`sync`: WordPress's search-replace |
+   | `Importer` | `pull`/`db import`: what a replaced database needs |
    | `LogSources` | `logs` |
    | `Detector` | `init` |
    | `Workflow` | `ci github` |
@@ -355,24 +358,56 @@ shows it for every environment.
 *Done when* `trellis new` followed by `trellis up` works from nothing, and
 adding a teammate is one command.
 
-### Phase 4: Content (large)
+### Phase 4: Content (built)
 
-`pull` and `sync`.
+`pull`, and `db export` and `db import`. There's no `sync`: code goes up,
+content comes down. Pushing a database to a live site destroys the orders
+and comments made since, so `pull` refuses production as a target; launching,
+restoring and moving a site in are `db import`, which asks you to type the
+environment's name.
 
-- **Server side:**
-  - database export and import requests, streamed, with the export taken
-    as one transaction;
-  - a backup before every import, with the restore command printed;
-  - `rsync` in the base packages.
-- The database streams through your machine, so servers never need access
-  to each other. Uploads go over rsync on the same SSH connection.
-- `wp search-replace` uses the domains from `trellis.yml` and handles
-  multisite. It's WordPress's `URLRewriter`. Other types copy their
-  database (if any) and writable paths, and nothing else.
-- Any target other than development asks you to type its name.
+- **The stream.** `pull` is an export piped to an import through your
+  machine (agent modes `export` and `import`, protocol 3): servers need no
+  access to each other, and nothing is kept on your machine. The dump is one
+  transaction, compressed with zstd, in length-prefixed chunks with an
+  explicit end, so a connection that's lost never passes for the end.
+- **URLs change in the stream** (`internal/rewrite`), value by value: each
+  SQL literal is unescaped, rewritten and escaped again, and PHP's
+  serialized data, at any depth, gets its lengths fixed. Only whole hosts in
+  URLs change. Data it can't rewrite safely (a class's own serialization) is
+  left alone; so is base64. An export's first line says which domain its
+  URLs are on, so an import needs no telling; `--from-domain` is for other
+  dumps. On 413 MB it takes about 1s, and `wp search-replace` 15.6s.
+  go-search-replace wasn't used: it's GPL, with open bugs that corrupt
+  serialized data.
+- **Multisite.** The network's domains (in its blogs and site tables) change
+  too; subdomains move together. Domains trellis.yml doesn't have are left,
+  with a warning.
+- **All or nothing.** The dump goes into a database of its own
+  (`<db>__incoming`), loaded by a user who can reach no other, with the
+  client's shell commands off: a dump is SQL, and mustn't touch anything
+  else whatever it says. It's checked for completeness and prepared there,
+  then every table is swapped with the site's in one `RENAME TABLE` (about
+  0.1s). What the site had stays in `<db>__previous`: `--undo` swaps back,
+  and again returns. It needs disk for another copy, which is checked, and
+  refuses databases with triggers or views, which can't be moved.
+- **Preparing the copy.** WordPress's database update runs on it, then the
+  site's `pull.after`, with the copy as their database (DB_NAME in the
+  environment wins over .env; a check makes sure) and without the object
+  cache drop-in (it would mix up the two databases' values). `pull.skip`
+  leaves out tables' rows; a pattern that matches no table is an error.
+  Nothing is anonymized automatically: what's personal depends on each
+  plugin. Both settings are the target environment's, and apply to `pull`
+  only.
+- **Mail.** `pull` refuses a target with `server.mail`: real customers would
+  get the copy's mail (`--allow-mail` for a mail catcher).
+- **Interruptions.** Ctrl-C, a lost connection or a failure at any point
+  before the swap leaves the site as it was and nothing behind. The swap
+  itself isn't interrupted.
 
-*Done when* pulling a multisite from production gives correct URLs, and an
-interrupted `sync` leaves the target restorable.
+Uploads aren't copied, as in 1.x. Left for later if people want it: nginx
+falling back to production for missing uploads in development, or copying
+the missing ones.
 
 ### Phase 5: CI (small to medium)
 
@@ -426,8 +461,8 @@ setup-trellis-cli needs a v2 that installs 2.x without Python or Ansible.
     and debian-13. That covers the open CI VM-matrix item.
 - **JSON output is an API.** It has a version field and documentation, is
   golden-tested, and only breaks in major versions.
-- **Agent protocol.** Each new server request (status, database export and
-  import) bumps the protocol, and a version mismatch gives a clear message.
+- **Agent protocol.** Each new server request bumps the protocol (3 since
+  database export and import), and a version mismatch gives a clear message.
 - **Platforms.** macOS and Linux; WSL counts as Linux.
 
 ## Decisions needed

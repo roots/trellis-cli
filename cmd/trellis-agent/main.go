@@ -23,8 +23,12 @@ func main() {
 		fmt.Fprintf(os.Stderr, "trellis-agent (protocol %d) takes no arguments; it is run by `trellis`\n", agent.Protocol)
 		os.Exit(2)
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
+	// Losing the connection mustn't kill the agent in the middle of
+	// something it would clean up: writing to it only fails. (Caught, not
+	// ignored: processes it starts would ignore it too.)
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	// Errors are reported to the client in the stream; the exit status
 	// just signals failure.
 	if err := agent.Serve(ctx, host.NewLocal(), agent.FileLock, os.Stdin, os.Stdout); err != nil {

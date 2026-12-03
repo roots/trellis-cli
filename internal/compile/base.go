@@ -59,6 +59,7 @@ func (b *builder) base() {
 	}
 
 	b.Pkg("ca-certificates", "curl", "git", "gnupg", "openssl", "unzip", "nftables", "fail2ban", "python3-systemd")
+	b.Pkg("zstd") // databases travel compressed (trellis pull, db export)
 	b.Pkg(b.env.Server.Packages...)
 
 	b.users()

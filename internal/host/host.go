@@ -5,6 +5,7 @@ package host
 
 import (
 	"context"
+	"io"
 	"io/fs"
 
 	"github.com/roots/trellis-cli/v2/internal/state"
@@ -16,6 +17,11 @@ type Cmd struct {
 	Stdin []byte
 	Env   []string
 	Dir   string // working directory (default: the agent's)
+
+	// In and Out stream what's too big to hold (a database): In instead of
+	// Stdin, and Out gets stdout instead of Run returning it.
+	In  io.Reader
+	Out io.Writer
 }
 
 // Host is everything the engine needs from a machine.

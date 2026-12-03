@@ -67,6 +67,7 @@ name, and the next a site only if the environment has it.`,
 		},
 	}
 	cmd.Flags().BoolVar(&tunnel, "tunnel", false, "Forward a port on this machine to the database, for SQL apps")
+	cmd.AddCommand(newDBExport(f), newDBImport(f))
 	cmd.Flags().IntVar(&port, "port", 0, "The tunnel's `port` on this machine (default: the first free from 3307)")
 	return cmd
 }

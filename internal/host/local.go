@@ -156,10 +156,55 @@ func (l *Local) Run(ctx context.Context, c Cmd) ([]byte, error) {
 	cmd.Env = append(cmd.Env, c.Env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if c.In != nil || c.Out != nil {
+		// A process that fails leaves its streams waiting for the other
+		// end: don't wait with them.
+		cmd.WaitDelay = time.Second
+	}
+	if c.Out != nil {
+		cmd.Stdout = c.Out
+	}
+	// Not cmd.Stdin: Wait waits for what's read from it, which may still be
+	// waiting for a connection when the process has failed.
+	in := &failure{r: c.In}
+	inDone := make(chan struct{})
+	if c.In != nil {
+		w, err := cmd.StdinPipe()
+		if err != nil {
+			return nil, err
+		}
+		go func() {
+			_, _ = io.Copy(w, in)
+			close(inDone)
+			_ = w.Close()
+		}()
+	}
 	if err := cmd.Run(); err != nil {
 		return stdout.Bytes(), fmt.Errorf("%s: %w: %s", strings.Join(c.Argv, " "), err, strings.TrimSpace(stderr.String()))
 	}
+	select {
+	case <-inDone:
+		// What was read wasn't all there was: the process can't tell.
+		if in.err != nil {
+			return stdout.Bytes(), fmt.Errorf("%s: %w", strings.Join(c.Argv, " "), in.err)
+		}
+	default: // it needed no more
+	}
 	return stdout.Bytes(), nil
+}
+
+// failure remembers a reader's error, other than its end.
+type failure struct {
+	r   io.Reader
+	err error
+}
+
+func (f *failure) Read(p []byte) (int, error) {
+	n, err := f.r.Read(p)
+	if err != nil && err != io.EOF {
+		f.err = err
+	}
+	return n, err
 }
 
 func (l *Local) Fetch(ctx context.Context, url string) ([]byte, error) {

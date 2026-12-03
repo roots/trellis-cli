@@ -6,12 +6,15 @@
 package agent
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"runtime"
 
+	"github.com/roots/trellis-cli/v2/internal/content"
 	"github.com/roots/trellis-cli/v2/internal/engine"
 	"github.com/roots/trellis-cli/v2/internal/host"
 	"github.com/roots/trellis-cli/v2/internal/manifest"
@@ -21,7 +24,7 @@ import (
 
 // Protocol version; bump on incompatible changes. The CLI embeds the
 // agent it speaks to, so a mismatch means a stale agent on the server.
-const Protocol = 2
+const Protocol = 3
 
 type Mode string
 
@@ -35,7 +38,15 @@ const (
 	// plans the manifest, if there is one, unless an apply or deploy is
 	// running.
 	ModeStatus Mode = "status"
+	// ModeExport sends a site's database: a "data" message, then chunks.
+	ModeExport Mode = "export"
+	// ModeImport replaces a site's database with the one in the chunks
+	// after the request, and ModeUndo goes back to the one before.
+	ModeImport Mode = "import"
+	ModeUndo   Mode = "undo"
 )
+
+// Request is one line of JSON. An import's chunks follow it.
 
 type Request struct {
 	Protocol int                `json:"protocol"`
@@ -49,6 +60,10 @@ type Request struct {
 	Rollback *RollbackRequest `json:"rollback,omitempty"`
 	// Sites are the sites a status request reports releases for.
 	Sites []string `json:"sites,omitempty"`
+
+	Export *content.ExportRequest `json:"export,omitempty"`
+	Import *content.ImportRequest `json:"import,omitempty"`
+	Undo   *content.UndoRequest   `json:"undo,omitempty"`
 }
 
 // RollbackRequest switches a site back to its previous release, then
@@ -75,34 +90,57 @@ type ReleaseResult struct {
 }
 
 type Message struct {
-	Type    string                `json:"type"` // plan | event | result | error
+	// Type is plan, event, result, error, or data: an export's chunks
+	// follow that line, and then more messages.
+	Type    string                `json:"type"`
 	Plan    *engine.Plan          `json:"plan,omitempty"`
 	Event   *engine.Event         `json:"event,omitempty"`
 	Result  *engine.Result        `json:"result,omitempty"`
 	Release *ReleaseResult        `json:"release,omitempty"`
 	Upgrade *engine.UpgradeResult `json:"upgrade,omitempty"`
 	Status  *StatusResult         `json:"status,omitempty"`
+	Export  *content.Exported     `json:"export,omitempty"`
+	Import  *content.Imported     `json:"import,omitempty"`
+	Undo    *content.Undone       `json:"undo,omitempty"`
 	Error   string                `json:"error,omitempty"`
 }
 
-// Locker serialises concurrent runs on a host. release is true for
-// deploys and rollbacks, which run as web.
-type Locker func(release bool) (unlock func(), err error)
+// Lock is what a run keeps others from doing at the same time.
+type Lock int
+
+const (
+	// LockApply is provisioning's: nothing is applied or deployed.
+	LockApply Lock = iota
+	// LockRelease is for deploys and rollbacks, which run as web: no
+	// others, and nothing is applied.
+	LockRelease
+	// LockContent is for imports: no others. A deploy can't hurt one, and
+	// needn't wait for it.
+	LockContent
+)
+
+// Locker serialises concurrent runs on a host.
+type Locker func(Lock) (unlock func(), err error)
 
 // Serve handles one request.
 func Serve(ctx context.Context, h host.Host, lock Locker, in io.Reader, out io.Writer) error {
 	enc := json.NewEncoder(out)
 	send := func(m Message) { _ = enc.Encode(m) }
-	err := serve(ctx, h, lock, in, send)
+	err := serve(ctx, h, lock, in, out, send)
 	if err != nil {
 		send(Message{Type: "error", Error: err.Error()})
 	}
 	return err
 }
 
-func serve(ctx context.Context, h host.Host, lock Locker, in io.Reader, send func(Message)) error {
+func serve(ctx context.Context, h host.Host, lock Locker, in io.Reader, out io.Writer, send func(Message)) error {
+	rest := bufio.NewReaderSize(in, 64<<10)
+	line, err := rest.ReadBytes('\n')
+	if err != nil && err != io.EOF {
+		return fmt.Errorf("read request: %w", err)
+	}
 	var req Request
-	if err := json.NewDecoder(in).Decode(&req); err != nil {
+	if err := json.Unmarshal(line, &req); err != nil {
 		return fmt.Errorf("decode request: %w", err)
 	}
 	if req.Protocol != Protocol {
@@ -113,6 +151,8 @@ func serve(ctx context.Context, h host.Host, lock Locker, in io.Reader, send fun
 		return serveRelease(ctx, h, lock, req, send)
 	case ModeStatus:
 		return serveStatus(ctx, h, lock, req, send)
+	case ModeExport, ModeImport, ModeUndo:
+		return serveContent(ctx, h, lock, req, rest, out, send)
 	}
 	if req.Manifest == nil {
 		return fmt.Errorf("request has no manifest")
@@ -121,7 +161,7 @@ func serve(ctx context.Context, h host.Host, lock Locker, in io.Reader, send fun
 		return err
 	}
 	if lock != nil {
-		unlock, err := lock(false)
+		unlock, err := lock(LockApply)
 		if err != nil {
 			return err
 		}
@@ -190,7 +230,7 @@ func serveStatus(ctx context.Context, h host.Host, lock Locker, req Request, sen
 	res := &StatusResult{ServerStatus: *st}
 	defer func() { send(Message{Type: "result", Status: res}) }()
 	if lock != nil {
-		unlock, err := lock(false)
+		unlock, err := lock(LockApply)
 		if err != nil {
 			res.Busy = err.Error()
 			return nil
@@ -222,7 +262,7 @@ func serveStatus(ctx context.Context, h host.Host, lock Locker, req Request, sen
 // with apply, so a deploy never runs during provisioning.
 func serveRelease(ctx context.Context, h host.Host, lock Locker, req Request, send func(Message)) error {
 	if lock != nil {
-		unlock, err := lock(true)
+		unlock, err := lock(LockRelease)
 		if err != nil {
 			return err
 		}
@@ -251,6 +291,91 @@ func serveRelease(ctx context.Context, h host.Host, lock Locker, req Request, se
 		send(Message{Type: "result", Release: &ReleaseResult{From: from, To: to}})
 	}
 	return nil
+}
+
+// serveContent exports and imports databases.
+func serveContent(ctx context.Context, h host.Host, lock Locker, req Request, in io.Reader, out io.Writer, send func(Message)) error {
+	if lock != nil && req.Mode != ModeExport {
+		unlock, err := lock(LockContent)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
+	log := func(step, detail string) {
+		send(Message{Type: "event", Event: &engine.Event{Op: string(req.Mode), Target: step, Message: detail}})
+	}
+	switch {
+	case req.Mode == ModeExport && req.Export != nil:
+		// Data starts with the first bytes: an export that fails before
+		// them is only an error.
+		data := &dataWriter{start: func() { send(Message{Type: "data"}) }, w: ChunkWriter{out}}
+		res, err := content.Export(ctx, h, *req.Export, data)
+		if data.started {
+			if cerr := data.w.Close(); err == nil {
+				err = cerr
+			}
+		}
+		if err != nil {
+			return err
+		}
+		send(Message{Type: "result", Export: res})
+	case req.Mode == ModeImport && req.Import != nil:
+		ctx, cancel := context.WithCancelCause(ctx)
+		defer cancel(nil)
+		res, err := content.Import(ctx, h, *req.Import, &untilGone{ChunkReader{R: in}, in, cancel}, log)
+		if err != nil {
+			if cause := context.Cause(ctx); cause != nil && ctx.Err() != nil {
+				err = cause
+			}
+			return err
+		}
+		send(Message{Type: "result", Import: res})
+	case req.Mode == ModeUndo && req.Undo != nil:
+		res, err := content.Undo(ctx, h, *req.Undo, log)
+		if err != nil {
+			return err
+		}
+		send(Message{Type: "result", Undo: res})
+	default:
+		return fmt.Errorf("%s request has nothing to %s", req.Mode, req.Mode)
+	}
+	return nil
+}
+
+// dataWriter writes chunks, calling start before the first.
+type dataWriter struct {
+	start   func()
+	started bool
+	w       ChunkWriter
+}
+
+func (d *dataWriter) Write(p []byte) (int, error) {
+	if !d.started {
+		d.started = true
+		d.start()
+	}
+	return d.w.Write(p)
+}
+
+// untilGone reads an import's chunks. The client keeps the connection open
+// after them: when it closes, nobody is waiting for the import any more.
+type untilGone struct {
+	ChunkReader
+	in     io.Reader
+	cancel context.CancelCauseFunc
+}
+
+func (u *untilGone) Read(p []byte) (int, error) {
+	ended := u.Ended()
+	n, err := u.ChunkReader.Read(p)
+	if u.Ended() && !ended {
+		go func() {
+			_, _ = io.Copy(io.Discard, u.in)
+			u.cancel(errors.New("the connection closed, so nothing was changed"))
+		}()
+	}
+	return n, err
 }
 
 // checkOS refuses to plan for a different operating system than the

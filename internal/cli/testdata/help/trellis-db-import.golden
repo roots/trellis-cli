@@ -1,0 +1,25 @@
+Usage: trellis db import <env> [site] <file> [options]
+
+Replaces the site's database with a dump: one that trellis db export wrote, or
+any other SQL dump. It may be compressed with zstd or gzip; - reads stdin.
+
+Nothing changes until all of it has arrived: it's imported into a database
+of its own and swapped in at once. If anything fails, the site keeps the
+database it had. What it replaces is kept, and --undo goes back to it.
+
+URLs are changed to the environment's domain: from the domain an export says
+it's from, or --from-domain for other dumps. WordPress's database update runs
+on it, as after a deploy. Everything else is as it is in the dump: pull's
+settings (pull.skip, pull.after) aren't used.
+
+This is how to launch a site, restore a backup or move a site from another
+host. For a fresh copy of production elsewhere, use trellis pull.
+
+Options
+      --from-domain domain   The domain the dump's URLs are on, if trellis didn't make it
+      --undo                 Go back to the database before the last import
+
+Examples
+  trellis db import production backup.sql.zst
+  trellis db import production old-host.sql.gz --from-domain old.example.com
+  trellis db import production --undo

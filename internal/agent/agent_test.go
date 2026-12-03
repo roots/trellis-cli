@@ -6,10 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/roots/trellis-cli/v2/internal/agent"
+	"github.com/roots/trellis-cli/v2/internal/content"
 	"github.com/roots/trellis-cli/v2/internal/engine"
 	"github.com/roots/trellis-cli/v2/internal/host"
 	"github.com/roots/trellis-cli/v2/internal/host/hosttest"
@@ -155,12 +159,13 @@ func TestRefusesADifferentOS(t *testing.T) {
 	}
 }
 
-// Deploys take the deploy lock (as web); everything else takes the full
-// provisioning lock (as root).
+// Deploys take the deploy lock (as web), imports and undoing them their
+// own, and exports none; everything else takes the full provisioning lock
+// (as root).
 func TestLockKinds(t *testing.T) {
-	var got []bool
-	lock := func(release bool) (func(), error) {
-		got = append(got, release)
+	var got []agent.Lock
+	lock := func(l agent.Lock) (func(), error) {
+		got = append(got, l)
 		return func() {}, nil
 	}
 	h := hosttest.New()
@@ -168,12 +173,19 @@ func TestLockKinds(t *testing.T) {
 	if err := agent.Serve(context.Background(), h, lock, request(t, agent.ModePlan, testManifest(), ""), &out); err != nil {
 		t.Fatal(err)
 	}
-	var buf bytes.Buffer
-	_ = json.NewEncoder(&buf).Encode(agent.Request{Protocol: agent.Protocol, Mode: agent.ModeRollback,
-		Rollback: &agent.RollbackRequest{Site: "example.com", Units: []release.Unit{{Name: "php8.4-fpm.service", Action: release.Reload}}}})
-	_ = agent.Serve(context.Background(), h, lock, &buf, &out)
-	if len(got) != 2 || got[0] || !got[1] {
-		t.Errorf("locks taken (release?) = %v, want [false true]", got)
+	for _, req := range []agent.Request{
+		{Mode: agent.ModeRollback, Rollback: &agent.RollbackRequest{Site: "example.com", Units: []release.Unit{{Name: "php8.4-fpm.service", Action: release.Reload}}}},
+		{Mode: agent.ModeExport, Export: &content.ExportRequest{Database: "a"}},
+		{Mode: agent.ModeImport, Import: &content.ImportRequest{Database: "a"}},
+		{Mode: agent.ModeUndo, Undo: &content.UndoRequest{Database: "a"}},
+	} {
+		req.Protocol = agent.Protocol
+		var buf bytes.Buffer
+		_ = json.NewEncoder(&buf).Encode(req)
+		_ = agent.Serve(context.Background(), h, lock, &buf, &out)
+	}
+	if want := []agent.Lock{agent.LockApply, agent.LockRelease, agent.LockContent, agent.LockContent}; !slices.Equal(got, want) {
+		t.Errorf("locks taken = %v, want %v", got, want)
 	}
 }
 
@@ -209,14 +221,16 @@ func TestStatus(t *testing.T) {
 	if st, plan = serve(nil, nil); plan != nil || st.PlanError != "" {
 		t.Errorf("without a manifest: status = %+v, plan = %+v", st, plan)
 	}
-	busy := func(bool) (func(), error) { return nil, errors.New("another trellis run is in progress on this host") }
+	busy := func(agent.Lock) (func(), error) {
+		return nil, errors.New("another trellis run is in progress on this host")
+	}
 	if st, plan = serve(testManifest(), busy); plan != nil || !strings.Contains(st.Busy, "in progress") {
 		t.Errorf("during an apply: status = %+v, plan = %+v", st, plan)
 	}
 	// Status is asked often: it never holds a lock while it works.
 	h := &lockWatcher{Fake: hosttest.New()}
 	var out bytes.Buffer
-	lock := func(bool) (func(), error) {
+	lock := func(agent.Lock) (func(), error) {
 		h.held = true
 		return func() { h.held = false }, nil
 	}
@@ -240,6 +254,52 @@ type lockWatcher struct {
 func (h *lockWatcher) Run(ctx context.Context, c host.Cmd) ([]byte, error) {
 	if h.held {
 		h.ranHeld = strings.Join(c.Argv, " ")
+	}
+	return h.Fake.Run(ctx, c)
+}
+
+// An import stops when the connection closes, also once all of the dump is
+// here: nobody is waiting for it any more.
+func TestImportStopsWithTheConnection(t *testing.T) {
+	h := &blockingHost{Fake: hosttest.New(), started: make(chan struct{})}
+	h.Files["/srv/www/example.com/current"] = &hosttest.File{}
+	h.SetTables("site", map[string]string{"wp_posts": "mine"})
+	in, w := io.Pipe()
+	go func() {
+		_ = json.NewEncoder(w).Encode(agent.Request{Protocol: agent.Protocol, Mode: agent.ModeImport, Import: &content.ImportRequest{
+			Database: "site", To: content.Place{Site: "example.com"}, Commands: []release.Command{{Name: "slow", Argv: []string{"sleep", "60"}}},
+		}})
+		c := agent.ChunkWriter{W: w}
+		_, _ = c.Write([]byte("CREATE TABLE `wp_posts` ();\ntheirs\n"))
+		_ = c.Close()
+		<-h.started // all of it was imported, and a command is running
+		_ = w.Close()
+	}()
+	var out bytes.Buffer
+	err := agent.Serve(context.Background(), h, nil, in, &out)
+	if err == nil || !strings.Contains(err.Error(), "the connection closed, so nothing was changed") {
+		t.Errorf("err = %v", err)
+	}
+	if h.Tables["site"]["wp_posts"] != "mine" || h.Databases["site__incoming"] {
+		t.Errorf("databases: %v", h.Tables)
+	}
+}
+
+// blockingHost's site commands run until they're stopped.
+type blockingHost struct {
+	*hosttest.Fake
+	started chan struct{}
+}
+
+func (h *blockingHost) Run(ctx context.Context, c host.Cmd) ([]byte, error) {
+	if c.Argv[0] == "unshare" {
+		close(h.started)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(10 * time.Second):
+			return nil, nil
+		}
 	}
 	return h.Fake.Run(ctx, c)
 }

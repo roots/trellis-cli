@@ -4,11 +4,11 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/roots/trellis-cli/v2/internal/host"
 	"github.com/roots/trellis-cli/v2/internal/manifest"
+	"github.com/roots/trellis-cli/v2/internal/mariadb"
 	"github.com/roots/trellis-cli/v2/internal/state"
 )
 
@@ -85,28 +85,18 @@ func parseSystemctlShow(out []byte) map[string]state.Unit {
 	return units
 }
 
-// quoteIdent quotes a MariaDB identifier.
-func quoteIdent(s string) string { return "`" + strings.ReplaceAll(s, "`", "``") + "`" }
-
-// quoteString quotes a MariaDB string literal.
-func quoteString(s string) string {
-	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`, "\x00", `\0`, "\n", `\n`, "\r", `\r`).Replace(s) + "'"
-}
-
-func account(u *manifest.DatabaseUser) string { return quoteString(u.User) + "@" + quoteString(u.Host) }
-
-func createDatabaseSQL(d *manifest.Database) string {
-	return "CREATE DATABASE IF NOT EXISTS " + quoteIdent(d.Name) + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\n"
+func account(u *manifest.DatabaseUser) string {
+	return mariadb.String(u.User) + "@" + mariadb.String(u.Host)
 }
 
 func userSQL(u *manifest.DatabaseUser) string {
 	var b strings.Builder
 	acct := account(u)
-	pw := quoteString(u.Password)
+	pw := mariadb.String(u.Password)
 	fmt.Fprintf(&b, "CREATE USER IF NOT EXISTS %s IDENTIFIED BY %s;\n", acct, pw)
 	fmt.Fprintf(&b, "ALTER USER %s IDENTIFIED BY %s;\n", acct, pw)
 	for _, db := range u.Databases {
-		fmt.Fprintf(&b, "GRANT ALL PRIVILEGES ON %s.* TO %s;\n", quoteIdent(db), acct)
+		fmt.Fprintf(&b, "GRANT ALL PRIVILEGES ON %s.* TO %s;\n", mariadb.Ident(db), acct)
 	}
 	return b.String()
 }
@@ -121,35 +111,6 @@ const (
 	selectSchemasAndUsersSQL = "SELECT CONCAT('db ', SCHEMA_NAME) FROM information_schema.SCHEMATA;\n" +
 		"SELECT CONCAT('user ', User, '@', Host) FROM mysql.user;\n"
 )
-
-// mariadbCmd runs SQL (on stdin, so passwords never appear in argv) against
-// server, or the local server as root over the unix socket.
-func mariadbCmd(server *manifest.DBServer, sql string) host.Cmd {
-	argv := []string{"mariadb", "--batch", "--skip-column-names"}
-	var env []string
-	if server != nil {
-		port := server.Port
-		if port == 0 {
-			port = 3306
-		}
-		argv = append(argv, "--host="+server.Host, "--port="+strconv.Itoa(port), "--user="+server.User)
-		if server.TLS {
-			argv = append(argv, "--ssl", "--ssl-verify-server-cert")
-		}
-		env = []string{"MYSQL_PWD=" + server.Password}
-	}
-	return host.Cmd{Argv: argv, Stdin: []byte(sql), Env: env}
-}
-
-func parseLines(out []byte) []string {
-	var lines []string
-	for _, l := range strings.Split(string(out), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			lines = append(lines, l)
-		}
-	}
-	return lines
-}
 
 // serverKey groups database resources by the server they live on.
 func serverKey(s *manifest.DBServer) string {

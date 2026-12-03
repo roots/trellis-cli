@@ -99,6 +99,7 @@ var schemaDescriptions = map[string]string{
 	"Site.env":          "Extra .env variables (values may be secret:<path>).",
 	"Site.db":           "Database name and user (default <site>_<env> and <site>).",
 	"Site.deploy":       "Deploy settings.",
+	"Site.pull":         "What `trellis pull` does with the site's content when it copies it to this environment.",
 
 	"SiteDB.name": "Database name (default <site>_<env>).",
 	"SiteDB.user": "Database user (default <site>).",
@@ -120,6 +121,9 @@ var schemaDescriptions = map[string]string{
 
 	"DBAdmin.user":     "Admin user on the external database.",
 	"DBAdmin.password": "Admin password (use secret:<path>).",
+
+	"SitePull.skip":  "Tables `trellis pull` copies here without their rows: names, or patterns (wp_wc_orders*). Each must match a table.",
+	"SitePull.after": "One line of shell `trellis pull` runs here on the copy before it goes live (as web, in current), e.g. to remove personal data or turn off live payments; a failure stops the pull. Or file:<path>, a script in the project.",
 
 	"SiteDeploy.keep":      "Releases kept on the server (default 5).",
 	"SiteDeploy.update_db": "Run wp core update-db after the switch (default true).",

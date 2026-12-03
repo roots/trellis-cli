@@ -15,6 +15,9 @@ func TestAgentDependencies(t *testing.T) {
 	allowed := map[string]bool{
 		"github.com/roots/trellis-cli/v2/cmd/trellis-agent": true,
 		"github.com/roots/trellis-cli/v2/internal/agent":    true,
+		"github.com/roots/trellis-cli/v2/internal/content":  true,
+		"github.com/roots/trellis-cli/v2/internal/mariadb":  true,
+		"github.com/roots/trellis-cli/v2/internal/rewrite":  true,
 		"github.com/roots/trellis-cli/v2/internal/engine":   true,
 		"github.com/roots/trellis-cli/v2/internal/host":     true,
 		"github.com/roots/trellis-cli/v2/internal/manifest": true,

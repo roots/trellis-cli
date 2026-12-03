@@ -52,6 +52,10 @@ type entry struct{ Use, Short string }
 // one (server create, server update, …).
 const expand = "expand"
 
+// listIn lists a subcommand in another group of the root help than its
+// parent (db export, under Content).
+const listIn = "group"
+
 // rootGroups lists the root's commands by group, in the order they were
 // added.
 func rootGroups(c *cobra.Command) []group {
@@ -71,6 +75,13 @@ func rootGroups(c *cobra.Command) []group {
 				continue
 			}
 			gr.Entries = append(gr.Entries, entry{useOf(sub), sub.Short})
+		}
+		for _, sub := range c.Commands() {
+			for _, s := range sub.Commands() {
+				if s.Annotations[listIn] == g.ID && s.IsAvailableCommand() {
+					gr.Entries = append(gr.Entries, entry{useOf(s), s.Short})
+				}
+			}
 		}
 		if len(gr.Entries) > 0 {
 			out = append(out, gr)
@@ -105,6 +116,8 @@ func setHelp(root *cobra.Command) {
 			_, args, _ := strings.Cut(c.Use, " ")
 			line := c.CommandPath()
 			switch {
+			case c.HasAvailableSubCommands() && args != "" && !strings.HasPrefix(args, "<cmd>"): // db [env] [site], and db export
+				line += " " + args + " | <command>"
 			case c.HasAvailableSubCommands():
 				line += " <command>"
 			case args != "":

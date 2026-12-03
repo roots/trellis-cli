@@ -140,8 +140,8 @@ func unit(u Unit) Step {
 		Cmd: host.Cmd{Argv: []string{"sudo", "-n", "/usr/bin/systemctl", u.Action, u.Name}}}
 }
 
-// command runs c in dir.
-func command(c Command, dir string, env []string) host.Cmd {
+// Cmd runs c in dir.
+func Cmd(c Command, dir string, env []string) host.Cmd {
 	if len(c.Argv) > 0 {
 		return in(dir, env, c.Argv...)
 	}
@@ -175,17 +175,17 @@ func Steps(s Spec) []Step {
 			Cmd: in(rel, nil, "/bin/sh", "-c", `rm -rf "$1" && mkdir -p "$(dirname "$1")" && ln -s "$2" "$1"`, "sh", link, target)})
 	}
 	for _, c := range s.Before {
-		steps = append(steps, Step{Name: c.Name, Optional: c.Optional, Cmd: command(c, rel, env)})
+		steps = append(steps, Step{Name: c.Name, Optional: c.Optional, Cmd: Cmd(c, rel, env)})
 	}
 	steps = append(steps, Step{Name: "switch current → " + s.ID, Cmd: switchTo(site, s.ID)})
 	for _, c := range s.Upkeep {
-		steps = append(steps, Step{Name: c.Name, Live: true, Optional: c.Optional, Cmd: command(c, current, env)})
+		steps = append(steps, Step{Name: c.Name, Live: true, Optional: c.Optional, Cmd: Cmd(c, current, env)})
 	}
 	for _, u := range s.Units {
 		steps = append(steps, unit(u))
 	}
 	for _, c := range s.After {
-		steps = append(steps, Step{Name: c.Name, Live: true, Optional: c.Optional, Cmd: command(c, current, env)})
+		steps = append(steps, Step{Name: c.Name, Live: true, Optional: c.Optional, Cmd: Cmd(c, current, env)})
 	}
 	keep := s.Keep
 	if keep < 1 {

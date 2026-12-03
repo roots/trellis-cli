@@ -361,6 +361,17 @@ type Site struct {
 	Env         map[string]string `yaml:"env,omitempty"`
 	DB          SiteDB            `yaml:"db,omitempty"`
 	Deploy      SiteDeploy        `yaml:"deploy,omitempty"`
+	Pull        SitePull          `yaml:"pull,omitempty"`
+}
+
+// SitePull is what trellis pull does with what it copies here.
+type SitePull struct {
+	// Skip are tables copied without their rows: names, or patterns
+	// (wp_wc_orders*).
+	Skip []string `yaml:"skip,omitempty"`
+	// After runs on the copy, on the server as web in current, before it
+	// goes live.
+	After DeployCommand `yaml:"after,omitempty"`
 }
 
 // SiteDeploy tunes deploys of a site.

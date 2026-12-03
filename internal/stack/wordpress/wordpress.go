@@ -166,6 +166,32 @@ func (Stack) Release(e *config.Environment, s config.Site) stack.Release {
 	return r
 }
 
+// objectCache is where Bedrock keeps WordPress's object cache drop-in.
+const objectCache = "web/app/object-cache.php"
+
+// Import updates the copied database to the WordPress it's for, and
+// clears its theme cache (it has the other environment's paths). Neither
+// may use a persistent object cache, which holds the live database's
+// values; that's emptied once the copy is live.
+func (Stack) Import(s config.Site) stack.Import {
+	network, transient := "", "wp option delete _site_transient_theme_roots"
+	if s.Multisite.Enabled {
+		network, transient = " --network", "wp network meta delete 1 _site_transient_theme_roots"
+	}
+	i := stack.Import{
+		Uses: `php -d display_errors=0 -r 'require "vendor/autoload.php"; require "config/application.php"; echo DB_NAME;'`,
+		Hide: []string{objectCache},
+		Flush: []release.Command{{Name: "flush the object cache", Optional: true,
+			Argv: []string{"/bin/sh", "-c", "[ ! -e " + objectCache + " ] || wp cache flush"}}},
+	}
+	if s.Deploy.UpdatesDB() {
+		i.Commands = append(i.Commands, release.Command{Name: "update database", Optional: true, Argv: append([]string{"wp", "core", "update-db"}, strings.Fields(network)...)})
+	}
+	i.Commands = append(i.Commands, release.Command{Name: "clear theme roots cache", Optional: true,
+		Argv: []string{"/bin/sh", "-c", transient + " >/dev/null 2>&1 || true"}})
+	return i
+}
+
 // AdminPath is WordPress's dashboard, where Bedrock puts WordPress (wp/).
 func (Stack) AdminPath(config.Site) string { return "/wp/wp-admin/" }
 

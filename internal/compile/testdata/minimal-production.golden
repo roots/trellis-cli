@@ -1,5 +1,5 @@
 # server 203.0.113.10 (web + db, ubuntu-24.04)
-# hash 61e90e852e9900c3013fb4b6c50a1b249ba71f567af27f6df062e9d3dad0f5fd
+# hash 1d60374f0c893e4dbfd9da4ac6cc59a4b61730236771a8482afb3c55a21846e6
 # warning: composer latest-2.x is not pinned in trellis.lock (run `trellis lock`)
 # warning: wp-cli 2.12.0 is not pinned in trellis.lock (run `trellis lock`)
 
@@ -61,6 +61,7 @@ package       php8.4-zip
 package       python3-systemd
 package       unattended-upgrades
 package       unzip
+package       zstd
 
 == identity
 file          /etc/sysusers.d/trellis.conf 0644 root:root

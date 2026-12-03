@@ -187,7 +187,7 @@ applies to it:
 
 ```go
 type DevServer interface{ Dev(s config.Site) Dev }                // how `up` serves the mount
-type URLRewriter interface{ RewriteURLs(from, to config.Site) [][]string } // pull/sync
+type Importer interface{ Import(s config.Site) Import }             // pull, db import
 type LogSources interface{ Logs(s config.Site) []LogSource }       // beyond nginx
 type Detector interface{ Detect(fsys fs.FS) bool }                  // init
 type Workflow interface{ CIWorkflow(s config.Site) string }          // ci github

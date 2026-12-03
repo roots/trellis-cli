@@ -13,7 +13,9 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"path"
@@ -68,6 +70,12 @@ type Fake struct {
 	// Held are Upgradable packages unattended-upgrade won't upgrade.
 	Held []string
 
+	// Tables are databases' tables, and their SQL (see SetTables).
+	Tables map[string]map[string]string
+	// RenameFails is RENAME TABLE's error; DumpFails and DumpCut break
+	// mariadb-dump: with an error, or without one.
+	RenameFails        string
+	DumpFails, DumpCut bool
 	// Outputs are canned stdout for commands with these prefixes.
 	Outputs map[string]string
 
@@ -103,7 +111,8 @@ func New() *Fake {
 			"redis-server":   "redis-server.service",
 		},
 
-		Fail: map[string]string{},
+		Fail:   map[string]string{},
+		Tables: map[string]map[string]string{},
 	}
 }
 
@@ -223,7 +232,27 @@ func (f *Fake) ResetLog() {
 	f.Log = nil
 }
 
-func (f *Fake) Run(_ context.Context, c host.Cmd) ([]byte, error) {
+func (f *Fake) Run(ctx context.Context, c host.Cmd) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err // as a process that isn't started
+	}
+	if c.In != nil {
+		// Read before locking: it may come from another command.
+		b, err := io.ReadAll(c.In)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", strings.Join(c.Argv, " "), err)
+		}
+		c.Stdin = b
+	}
+	out, err := f.run(c)
+	if c.Out != nil && err == nil {
+		_, err = c.Out.Write(out)
+		out = nil
+	}
+	return out, err
+}
+
+func (f *Fake) run(c host.Cmd) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	line := strings.Join(c.Argv, " ")
@@ -279,7 +308,27 @@ func (f *Fake) Run(_ context.Context, c host.Cmd) ([]byte, error) {
 		if u, ok := f.Units["mariadb.service"]; local && ok && !u.Active {
 			return nil, fmt.Errorf("mariadb: can't connect to local server through socket (mariadb.service is stopped)")
 		}
+		if db := c.Argv[len(argv)-1]; argv[len(argv)-2] == "--" {
+			return nil, f.load(db, string(c.Stdin))
+		}
 		return f.mariadb(string(c.Stdin))
+	case "mariadb-dump":
+		return f.dump(argv)
+	case "zstd":
+		if slices.Contains(argv, "-d") {
+			b, ok := bytes.CutPrefix(c.Stdin, zstdMagic)
+			if !ok {
+				return nil, errors.New("zstd: unsupported format")
+			}
+			return b, nil
+		}
+		return append(slices.Clone(zstdMagic), c.Stdin...), nil
+	case "gzip":
+		r, err := gzip.NewReader(bytes.NewReader(c.Stdin))
+		if err != nil {
+			return nil, err
+		}
+		return io.ReadAll(r)
 	case "certbot":
 		return nil, f.certbot(argv)
 	}
@@ -457,7 +506,7 @@ func (f *Fake) systemctl(argv []string) ([]byte, error) {
 
 var (
 	createDBRe   = regexp.MustCompile("CREATE DATABASE IF NOT EXISTS `([^`]+)`")
-	createUserRe = regexp.MustCompile(`CREATE USER IF NOT EXISTS '([^']*)'@'([^']*)' IDENTIFIED BY '([^']*)'`)
+	createUserRe = regexp.MustCompile(`CREATE USER (?:IF NOT EXISTS )?'([^']*)'@'([^']*)' IDENTIFIED BY '([^']*)'`)
 	alterUserRe  = regexp.MustCompile(`ALTER USER '([^']*)'@'([^']*)' IDENTIFIED BY '([^']*)'`)
 	dropUserRe   = regexp.MustCompile(`DROP USER IF EXISTS '([^']*)'@'([^']*)'`)
 )
@@ -465,6 +514,9 @@ var (
 func (f *Fake) mariadb(sql string) ([]byte, error) {
 	if f.DBDown {
 		return nil, fmt.Errorf("mariadb: can't connect to local server through socket")
+	}
+	if out, err := f.copying(sql); out != nil || err != nil {
+		return out, err
 	}
 	if strings.Contains(sql, "information_schema.SCHEMATA") { // the engine's tagged listing
 		var b strings.Builder
@@ -475,9 +527,6 @@ func (f *Fake) mariadb(sql string) ([]byte, error) {
 			b.WriteString("user " + u + "\n")
 		}
 		return []byte(b.String()), nil
-	}
-	for _, m := range createDBRe.FindAllStringSubmatch(sql, -1) {
-		f.Databases[m[1]] = true
 	}
 	for _, m := range createUserRe.FindAllStringSubmatch(sql, -1) {
 		if _, ok := f.DBUsers[m[1]+"@"+m[2]]; !ok {

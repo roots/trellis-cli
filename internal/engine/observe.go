@@ -20,6 +20,7 @@ import (
 
 	"github.com/roots/trellis-cli/v2/internal/host"
 	"github.com/roots/trellis-cli/v2/internal/manifest"
+	"github.com/roots/trellis-cli/v2/internal/mariadb"
 	"github.com/roots/trellis-cli/v2/internal/state"
 )
 
@@ -116,12 +117,12 @@ func Observe(ctx context.Context, h host.Host, desired *manifest.Manifest) (*sta
 
 	for _, key := range slices.Sorted(maps.Keys(dbServers)) {
 		server := dbServers[key]
-		out, err := h.Run(ctx, mariadbCmd(server, selectSchemasAndUsersSQL))
+		out, err := h.Run(ctx, mariadb.Cmd(server, selectSchemasAndUsersSQL))
 		if err != nil {
 			obs.DBUnknown = true
 			continue
 		}
-		for _, line := range parseLines(out) {
+		for _, line := range mariadb.Lines(out) {
 			if db, ok := strings.CutPrefix(line, "db "); ok {
 				obs.Databases[dbResourceName(server, db)] = true
 			} else if u, ok := strings.CutPrefix(line, "user "); ok {

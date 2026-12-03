@@ -533,6 +533,38 @@ func TestDeployCommands(t *testing.T) {
 	}
 }
 
+func TestPullSettings(t *testing.T) {
+	parse := func(pull string) (*Environment, error) {
+		c, err := Parse([]byte("version: 1\nsites: { a.com: { domain: a.com, pull: " + pull + " } }\naccess: { admins: [\"ssh-ed25519 AAAA me\"] }\n" +
+			"environments: { staging: { host: 203.0.113.10, sites: { a.com: { pull: { after: file:pull/staging.sh } } } } }\n"))
+		if err != nil {
+			return nil, err
+		}
+		return c.Resolve("staging")
+	}
+	// Each environment can add its own to what every copy gets.
+	e, err := parse("{ skip: [wp_wc_orders*, wp_sessions], after: wp option update blog_public 0 }")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := e.Sites[0].Pull; len(p.Skip) != 2 || p.After != "file:pull/staging.sh" {
+		t.Errorf("%+v", p)
+	}
+	for pull, want := range map[string]string{
+		"{ skip: ['[wp'] }":   `pull.skip pattern "[wp" is invalid`,
+		"{ skip: [''] }":      `pull.skip pattern "" is invalid`,
+		"{ anonymize: true }": "field anonymize not found",
+	} {
+		if _, err := parse(pull); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", pull, err, want)
+		}
+	}
+	e.Sites[0].Pull.After = "file:../out.sh"
+	if err := validate(e); err == nil || !strings.Contains(err.Error(), "a.com: pull.after file:../out.sh must be a clean path inside the project") {
+		t.Error(err)
+	}
+}
+
 func TestOpenShortcuts(t *testing.T) {
 	base := `
 version: 1

@@ -18,7 +18,9 @@ const (
 	GenerationsDir = Dir + "/generations"
 	LockPath       = Dir + "/lock"
 	// DeployLockPath is the lock deploys (as web) share with provisioning.
-	DeployLockPath     = Dir + "/deploy.lock"
+	DeployLockPath = Dir + "/deploy.lock"
+	// ContentLockPath is the lock imports hold.
+	ContentLockPath    = Dir + "/content.lock"
 	RebootRequiredPath = "/var/run/reboot-required"
 )
 

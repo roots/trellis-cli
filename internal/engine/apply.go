@@ -19,6 +19,7 @@ import (
 
 	"github.com/roots/trellis-cli/v2/internal/host"
 	"github.com/roots/trellis-cli/v2/internal/manifest"
+	"github.com/roots/trellis-cli/v2/internal/mariadb"
 	"github.com/roots/trellis-cli/v2/internal/state"
 )
 
@@ -464,11 +465,11 @@ func (r *run) apply(a Action) error {
 		return nil
 
 	case manifest.KindDatabase:
-		_, err := r.h.Run(r.ctx, mariadbCmd(res.Database.Server, createDatabaseSQL(res.Database)))
+		_, err := r.h.Run(r.ctx, mariadb.Cmd(res.Database.Server, mariadb.CreateDatabase(res.Database.Name)))
 		return err
 
 	case manifest.KindDatabaseUser:
-		_, err := r.h.Run(r.ctx, mariadbCmd(res.DatabaseUser.Server, userSQL(res.DatabaseUser)))
+		_, err := r.h.Run(r.ctx, mariadb.Cmd(res.DatabaseUser.Server, userSQL(res.DatabaseUser)))
 		return err
 
 	case manifest.KindCert:
@@ -644,7 +645,7 @@ func (r *run) pruneOne(res manifest.Resource) error {
 		_, err := r.h.Run(r.ctx, host.Cmd{Argv: []string{"systemctl", "disable", "--now", res.Service.Unit}})
 		return ignoreMissingUnit(err)
 	case manifest.KindDatabaseUser:
-		_, err := r.h.Run(r.ctx, mariadbCmd(res.DatabaseUser.Server, dropUserSQL(res.DatabaseUser)))
+		_, err := r.h.Run(r.ctx, mariadb.Cmd(res.DatabaseUser.Server, dropUserSQL(res.DatabaseUser)))
 		return err
 	case manifest.KindCert:
 		if res.Cert.Provider == manifest.CertLetsEncrypt {

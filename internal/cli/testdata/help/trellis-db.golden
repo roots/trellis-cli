@@ -1,4 +1,4 @@
-Usage: trellis db [env] [site] [options]
+Usage: trellis db [env] [site] | <command> [options]
 
 Opens a mysql prompt in the site's database, on the environment's server
 (development's VM unless you name an environment).
@@ -11,6 +11,10 @@ so saved connections keep working), or --port. Ctrl-C closes it.
 
 The first argument is an environment only if trellis.yml has one by that
 name, and the next a site only if the environment has it.
+
+Commands
+  db export <env> [site]        Write a site's database to stdout, to keep or to import elsewhere
+  db import <env> [site] <file> Replace a site's database with a dump (--undo goes back)
 
 Options
       --port port   The tunnel's port on this machine (default: the first free from 3307)

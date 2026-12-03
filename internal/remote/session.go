@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/roots/trellis-cli/v2/internal/agent"
 	"github.com/roots/trellis-cli/v2/internal/config"
+	"github.com/roots/trellis-cli/v2/internal/content"
 	"github.com/roots/trellis-cli/v2/internal/engine"
 	"github.com/roots/trellis-cli/v2/internal/manifest"
 	"github.com/roots/trellis-cli/v2/internal/release"
@@ -158,6 +160,55 @@ func (s *Session) Status(ctx context.Context, srv *Server, m *manifest.Manifest,
 		err = fmt.Errorf("%s: the agent returned no status", srv.Name)
 	}
 	return res, plan, err
+}
+
+// Export writes a site's database to out. What's written is whole only
+// when there's no error.
+func (s *Session) Export(ctx context.Context, srv *Server, req content.ExportRequest, out io.Writer) (*content.Exported, error) {
+	var res *content.Exported
+	err := s.SSH.Stream(ctx, srv.Target, srv.Binary, agent.Request{Mode: agent.ModeExport, Export: &req}, nil, out, func(m agent.Message) {
+		if m.Export != nil {
+			res = m.Export
+		}
+	})
+	if err == nil && res == nil {
+		err = errors.New("the agent returned no result")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", srv.Name, err)
+	}
+	return res, nil
+}
+
+// Import replaces a site's database with the dump in. An error reading in
+// leaves the site as it was, as any other does.
+func (s *Session) Import(ctx context.Context, srv *Server, req content.ImportRequest, in io.Reader, onEvent func(engine.Event)) (*content.Imported, error) {
+	var res *content.Imported
+	err := s.SSH.Stream(ctx, srv.Target, srv.Binary, agent.Request{Mode: agent.ModeImport, Import: &req}, in, nil, func(m agent.Message) {
+		if m.Event != nil && onEvent != nil {
+			onEvent(*m.Event)
+		}
+		if m.Import != nil {
+			res = m.Import
+		}
+	})
+	if err == nil && res == nil {
+		err = errors.New("the agent returned no result")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", srv.Name, err)
+	}
+	return res, nil
+}
+
+// Undo goes back to a site's database before the last import.
+func (s *Session) Undo(ctx context.Context, srv *Server, req content.UndoRequest, onEvent func(engine.Event)) (*content.Undone, error) {
+	var res *content.Undone
+	err := s.call(ctx, srv, agent.Request{Mode: agent.ModeUndo, Undo: &req}, onEvent, func(m agent.Message) { res = m.Undo })
+	if err == nil && res == nil {
+		err = fmt.Errorf("%s: the agent returned no result", srv.Name)
+	}
+	return res, err
 }
 
 // Artifact is a built release to upload.

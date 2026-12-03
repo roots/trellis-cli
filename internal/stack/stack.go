@@ -52,6 +52,12 @@ type Admin interface {
 	AdminPath(s config.Site) string
 }
 
+// Importer is a stack whose sites need more than a copy of the tables when
+// their database is replaced (trellis pull, db import).
+type Importer interface {
+	Import(s config.Site) Import
+}
+
 // Detector is a stack that recognizes its sites from their files, for
 // trellis init.
 type Detector interface {
@@ -79,6 +85,19 @@ type Release struct {
 	Before []release.Command // in the new release, before the switch
 	Upkeep []release.Command // in current, right after the switch
 	Units  []release.Unit    // reloaded or restarted next
+}
+
+// Import is a site type's part of replacing a site's database (see
+// content.ImportRequest).
+type Import struct {
+	// Uses is shell that prints the name of the database the site's code
+	// uses.
+	Uses string
+	// Hide are files of the site's code the commands run without.
+	Hide []string
+	// Commands run on the copy before it goes live, before pull.after, and
+	// Flush once it's live.
+	Commands, Flush []release.Command
 }
 
 // Builder is what compile lends a stack to add resources with.

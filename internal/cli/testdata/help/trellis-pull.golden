@@ -1,0 +1,39 @@
+Usage: trellis pull [from] [site] [options]
+
+Copies a site's database from one environment to another, changing its URLs
+to the other's domain: from production to development, unless you say.
+
+Nothing changes until all of it has arrived: it's imported into a database
+of its own, prepared there, and swapped in at once. If anything fails, the
+site keeps the database it had. What it replaces is kept, and --undo goes
+back to it (and back again).
+
+Uploads aren't copied. production's database is never replaced by a pull:
+see trellis db import.
+
+Preparing the copy
+  The site's pull settings in trellis.yml, for the environment it goes to:
+
+    skip   tables copied without their rows, e.g. [wp_wc_orders*]
+    after  a command that runs on the copy before it goes live, to remove
+           personal data, turn off live payments, …
+
+  A copy of production has people's personal data in it. Trellis doesn't
+  know which: these settings do.
+
+An environment that sends mail (server.mail) isn't pulled to: people in the
+copy would get it. Development's is caught by Mailpit. --allow-mail is for a
+server.mail that is a mail catcher. What's in the copy can still reach the
+outside: a plugin's own mail or payment keys, and scheduled events. Turn
+those off in after.
+
+Options
+      --allow-mail       Pull although the environment sends mail (its server.mail is a mail catcher)
+      --to environment   The environment to copy to (default "development")
+      --undo             Go back to the database before the last pull
+
+Examples
+  trellis pull
+  trellis pull staging
+  trellis pull production --to staging
+  trellis pull --undo

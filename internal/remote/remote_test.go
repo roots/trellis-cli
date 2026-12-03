@@ -1,9 +1,12 @@
 package remote_test
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/roots/trellis-cli/v2/internal/agent"
 	"github.com/roots/trellis-cli/v2/internal/host/hosttest"
@@ -149,5 +152,28 @@ func TestConnectErrors(t *testing.T) {
 	}
 	if remote.HostKeyChecking(true) != "StrictHostKeyChecking=yes" || remote.HostKeyChecking(false) != "StrictHostKeyChecking=accept-new" {
 		t.Error("host key checking")
+	}
+}
+
+// A process that ends doesn't wait for what's still to be sent to it.
+func TestOSExecStdin(t *testing.T) {
+	never, w := io.Pipe()
+	defer func() { _ = w.Close() }()
+	var out bytes.Buffer
+	done := make(chan error, 1)
+	go func() {
+		done <- remote.OSExec{}.Run(context.Background(), []string{"sh", "-c", "head -c 5"}, io.MultiReader(strings.NewReader("hello"), never), &out, io.Discard)
+	}()
+	select {
+	case err := <-done:
+		if err != nil || out.String() != "hello" {
+			t.Errorf("%v: %q", err, out.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("still waiting")
+	}
+	out.Reset()
+	if err := (remote.OSExec{}).Run(context.Background(), []string{"cat"}, strings.NewReader("all of it"), &out, io.Discard); err != nil || out.String() != "all of it" {
+		t.Errorf("%v: %q", err, out.String())
 	}
 }

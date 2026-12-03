@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/roots/trellis-cli/v2/internal/manifest"
+	"github.com/roots/trellis-cli/v2/internal/mariadb"
 	"github.com/roots/trellis-cli/v2/internal/state"
 )
 
@@ -41,7 +42,7 @@ func TestSQLQuoting(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, sql)
 		}
 	}
-	cmd := mariadbCmd(&manifest.DBServer{Host: "db", User: "admin", Password: "secret", TLS: true}, sql)
+	cmd := mariadb.Cmd(&manifest.DBServer{Host: "db", User: "admin", Password: "secret", TLS: true}, sql)
 	if strings.Contains(strings.Join(cmd.Argv, " "), "secret") {
 		t.Error("password must not appear in argv")
 	}

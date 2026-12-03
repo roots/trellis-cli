@@ -38,7 +38,21 @@ type OSExec struct{}
 
 func (OSExec) Run(ctx context.Context, argv []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	if _, file := stdin.(*os.File); file || stdin == nil {
+		cmd.Stdin = stdin
+	} else {
+		// Not cmd.Stdin: Wait waits for what's read from it, which may
+		// still be waiting (for an answer, for a database) when ssh ends.
+		w, err := cmd.StdinPipe()
+		if err != nil {
+			return err
+		}
+		go func() {
+			_, _ = io.Copy(w, stdin)
+			_ = w.Close()
+		}()
+	}
 	// An ssh that shares a connection (ControlMaster) hands its output to
 	// the shared connection's process, which keeps it open after ssh is
 	// stopped (Ctrl-C): don't wait for that output for long.
@@ -299,7 +313,7 @@ func (s *SSH) EnsureAgent(ctx context.Context, t Target, b Binary) error {
 	if b.Gzipped {
 		recv = "gzip -dc"
 	}
-	script := fmt.Sprintf(`set -e; t=$(mktemp); trap 'rm -f "$t"' EXIT; %s > "$t"; echo "%s  $t" | sha256sum -c --quiet; install -D -m 0755 "$t" %s`,
+	script := fmt.Sprintf(`set -e; t=$(mktemp); trap 'rm -f "$t"' EXIT; %s > "$t"; echo "%s  $t" | sha256sum -c --quiet; install -D -m 0755 "$t" %[3]s.$$; mv -f %[3]s.$$ %[3]s`,
 		recv, b.SHA256, p)
 	if err := s.Run(ctx, t, sudo(t)+"sh -c "+shellQuote(script), bytes.NewReader(b.Data), io.Discard); err != nil {
 		return err
@@ -311,41 +325,85 @@ func (s *SSH) EnsureAgent(ctx context.Context, t Target, b Binary) error {
 // Call runs the agent with req and passes each streamed message to onMsg.
 // A message of type "error" is returned as an error.
 func (s *SSH) Call(ctx context.Context, t Target, b Binary, req agent.Request, onMsg func(agent.Message)) error {
+	return s.Stream(ctx, t, b, req, nil, nil, onMsg)
+}
+
+// Stream is Call with a database: in, if set, is sent after the request,
+// and what an export sends is written to out. Both are whole only if
+// Stream returns no error.
+func (s *SSH) Stream(ctx context.Context, t Target, b Binary, req agent.Request, in io.Reader, out io.Writer, onMsg func(agent.Message)) error {
 	req.Protocol = agent.Protocol
 	body, err := json.Marshal(req)
 	if err != nil {
 		return err
 	}
-	pr, pw := io.Pipe()
-	done := make(chan error, 1)
-	var agentErr error
-	go func() {
-		sc := bufio.NewScanner(pr)
-		sc.Buffer(nil, 64<<20)
-		for sc.Scan() {
-			var m agent.Message
-			if err := json.Unmarshal(sc.Bytes(), &m); err != nil {
-				continue // tolerate stray output (e.g. motd)
-			}
-			if m.Type == "error" {
-				agentErr = errors.New(m.Error)
-			}
-			onMsg(m)
-		}
-		_, _ = io.Copy(io.Discard, pr)
-		done <- sc.Err()
-	}()
 	n, err := s.probe(ctx, t)
 	if err != nil {
 		return err
 	}
-	runErr := s.Run(ctx, t, sudo(t)+agentPath(t, n, b), bytes.NewReader(body), pw)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var stdin io.Reader = bytes.NewReader(append(body, '\n'))
+	answered := make(chan struct{})
+	if in != nil {
+		// The connection stays open until the agent answers: closing it
+		// (Ctrl-C) tells it to stop.
+		stdin = io.MultiReader(stdin, agent.Chunks(in), waitFor(answered))
+	}
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	var agentErr error
+	go func() {
+		defer close(answered)
+		r := bufio.NewReaderSize(pr, 64<<10)
+		for {
+			line, err := r.ReadBytes('\n')
+			var m agent.Message
+			// Stray output (e.g. motd) is tolerated.
+			if json.Unmarshal(line, &m) == nil {
+				if m.Type == "error" {
+					agentErr = errors.New(m.Error)
+				}
+				if m.Type == "data" && out != nil {
+					if _, err := io.Copy(out, &agent.ChunkReader{R: r}); err != nil {
+						cancel() // nobody takes the rest
+						_, _ = io.Copy(io.Discard, pr)
+						done <- err
+						return
+					}
+				} else {
+					onMsg(m)
+				}
+			}
+			if err == io.EOF {
+				err = nil
+				done <- err
+				return
+			}
+			if err != nil {
+				done <- err
+				return
+			}
+		}
+	}()
+	runErr := s.Run(ctx, t, sudo(t)+agentPath(t, n, b), stdin, pw)
 	_ = pw.Close()
-	scanErr := <-done
+	readErr := <-done
 	if agentErr != nil {
 		return agentErr
 	}
-	return errors.Join(runErr, scanErr)
+	if readErr != nil {
+		return readErr
+	}
+	return runErr
+}
+
+// waitFor is a reader that ends, with nothing, when c closes.
+type waitFor <-chan struct{}
+
+func (c waitFor) Read([]byte) (int, error) {
+	<-c
+	return 0, io.EOF
 }
 
 // Upload copies data to path on t unless a file is already there. Paths are

@@ -455,6 +455,10 @@
           "$ref": "#/$defs/SitePHP",
           "description": "Per-site php.ini and PHP-FPM settings (the site's pool)."
         },
+        "pull": {
+          "$ref": "#/$defs/SitePull",
+          "description": "What `trellis pull` does with the site's content when it copies it to this environment."
+        },
         "redirects": {
           "description": "Domains redirected to the canonical domain.",
           "items": {
@@ -559,6 +563,23 @@
           },
           "description": "php.ini settings for this site's PHP-FPM pool.",
           "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "SitePull": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "description": "One line of shell `trellis pull` runs here on the copy before it goes live (as web, in current), e.g. to remove personal data or turn off live payments; a failure stops the pull. Or file:\u003cpath\u003e, a script in the project.",
+          "type": "string"
+        },
+        "skip": {
+          "description": "Tables `trellis pull` copies here without their rows: names, or patterns (wp_wc_orders*). Each must match a table.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "type": "object"

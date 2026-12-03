@@ -256,9 +256,9 @@ func validateSites(e *Environment, add func(string, ...any)) {
 		for _, c := range []struct {
 			key string
 			cmd DeployCommand
-		}{{"build", s.Deploy.Build}, {"release", s.Deploy.Release}, {"after", s.Deploy.After}, {"done", s.Deploy.Done}} {
+		}{{"deploy.build", s.Deploy.Build}, {"deploy.release", s.Deploy.Release}, {"deploy.after", s.Deploy.After}, {"deploy.done", s.Deploy.Done}, {"pull.after", s.Pull.After}} {
 			if err := c.cmd.validate(); err != nil {
-				add("%s: deploy.%s %v", sp, c.key, err)
+				add("%s: %s %v", sp, c.key, err)
 			}
 		}
 		if s.Deploy.Keep < 1 {
@@ -267,6 +267,11 @@ func validateSites(e *Environment, add func(string, ...any)) {
 		for _, pat := range s.Deploy.Exclude {
 			if _, err := path.Match(strings.Trim(pat, "/"), ""); err != nil || strings.Trim(pat, "/") == "" {
 				add("%s: deploy.exclude pattern %q is invalid", sp, pat)
+			}
+		}
+		for _, pat := range s.Pull.Skip {
+			if _, err := path.Match(pat, ""); err != nil || pat == "" {
+				add("%s: pull.skip pattern %q is invalid", sp, pat)
 			}
 		}
 		if s.Domain == "" {

@@ -57,6 +57,9 @@ func (s *IOStreams) CanPrompt() bool { return s.inTTY && s.errTTY }
 // IsTerminal reports whether results go to a terminal.
 func (s *IOStreams) IsTerminal() bool { return s.outTTY }
 
+// ErrIsTerminal reports whether progress goes to a terminal.
+func (s *IOStreams) ErrIsTerminal() bool { return s.errTTY }
+
 // Color reports whether output may use color.
 func (s *IOStreams) Color() bool { return s.color }
 

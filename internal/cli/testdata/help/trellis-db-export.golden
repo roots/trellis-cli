@@ -1,0 +1,16 @@
+Usage: trellis db export <env> [site] [options]
+
+Writes the site's database to stdout, as it is at one moment, without
+holding up the site. It's SQL compressed with zstd, which trellis db import
+and zstd -d read; --plain leaves it uncompressed, for other tools.
+
+Its first line says which domain its URLs are on, so importing it into
+another environment changes them.
+
+Options
+      --plain   Don't compress it
+
+Examples
+  trellis db export production > backup.sql.zst
+  trellis db export production | trellis db import staging -
+  trellis db export staging --plain | grep wp_options
