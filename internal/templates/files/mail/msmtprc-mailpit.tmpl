@@ -1,0 +1,15 @@
+# Managed by Trellis: development's mail goes to Mailpit, not out into the
+# world. See it at https://{{ .Domain }}.
+defaults
+auth off
+tls off
+syslog LOG_MAIL
+allow_from_override on
+
+# Local users (cron mails root) get addresses: SMTP has no bare names.
+aliases /etc/msmtp-aliases
+
+account default
+host 127.0.0.1
+port 1025
+from {{ .From }}

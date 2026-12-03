@@ -204,7 +204,7 @@ func (r *Resource) validate() error {
 	case KindFile:
 		ok = r.File != nil
 	case KindDownload:
-		ok = r.Download != nil
+		ok = r.Download != nil && (r.Download.URL != "" || len(r.Download.Arch) > 0)
 	case KindService:
 		ok = r.Service != nil
 	case KindDatabase:
@@ -270,10 +270,40 @@ func (f *File) SHA256() string {
 // pinned (apt trusts every key in a keyring, so an extra key is refused).
 type Download struct {
 	Path         string      `json:"path"`
-	URL          string      `json:"url"`
+	URL          string      `json:"url,omitempty"`
 	SHA256       string      `json:"sha256,omitempty"`
 	Fingerprints []string    `json:"fingerprints,omitempty"`
 	Mode         fs.FileMode `json:"mode"`
+	// Member is the file to take out of the .tar.gz at URL. SHA256 is then
+	// the member's, so plans compare it with what's installed.
+	Member string `json:"member,omitempty"`
+	// Arch has the URL and SHA256 for each server architecture (Go's
+	// names: amd64, arm64) when they differ by architecture. The agent
+	// keeps its own (ForArch) before planning.
+	Arch map[string]Source `json:"arch,omitempty"`
+}
+
+// Source is where one architecture's download comes from.
+type Source struct {
+	URL    string `json:"url"`
+	SHA256 string `json:"sha256,omitempty"`
+}
+
+// ForArch picks every download's source for arch (Go's GOARCH), so the
+// engine only sees plain downloads.
+func (m *Manifest) ForArch(arch string) error {
+	for i := range m.Resources {
+		d := m.Resources[i].Download
+		if d == nil || d.Arch == nil {
+			continue
+		}
+		src, ok := d.Arch[arch]
+		if !ok {
+			return fmt.Errorf("%s has no download for %s servers", d.Path, arch)
+		}
+		d.URL, d.SHA256, d.Arch = src.URL, src.SHA256, nil
+	}
+	return nil
 }
 
 // Service is the desired state of a systemd unit. Enabled is nil for units

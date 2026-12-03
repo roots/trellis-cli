@@ -6,6 +6,9 @@
 package hosttest
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	_ "embed"
@@ -13,6 +16,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -178,7 +182,25 @@ func (f *Fake) Fetch(_ context.Context, url string) ([]byte, error) {
 	if b, ok := f.URLs[url]; ok {
 		return slices.Clone(b), nil
 	}
+	if strings.HasSuffix(url, ".tar.gz") {
+		return tarGz(url), nil
+	}
 	return []byte("content of " + url), nil
+}
+
+// tarGz is a release archive as projects publish them: one binary, named
+// for the archive (mailpit-linux-arm64.tar.gz holds mailpit).
+func tarGz(url string) []byte {
+	name, _, _ := strings.Cut(path.Base(url), "-")
+	body := []byte("binary from " + url)
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	_ = tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(body)), Typeflag: tar.TypeReg})
+	_, _ = tw.Write(body)
+	_ = tw.Close()
+	_ = gz.Close()
+	return buf.Bytes()
 }
 
 // Commands returns logged commands with the given prefix.

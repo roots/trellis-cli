@@ -37,7 +37,13 @@ type Lock struct {
 type Tool struct {
 	Version string `yaml:"version"`
 	SHA256  string `yaml:"sha256,omitempty"`
+	// Arch pins a tool that differs by server architecture (Go's names):
+	// each one's sha256, of the binary inside its download.
+	Arch map[string]string `yaml:"arch,omitempty"`
 }
+
+// Pinned reports whether the tool has its checksums.
+func (t Tool) Pinned() bool { return t.SHA256 != "" || len(t.Arch) > 0 }
 
 type Ejected struct {
 	Base   string `yaml:"base"`   // trellis-cli version

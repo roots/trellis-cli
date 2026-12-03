@@ -3,6 +3,8 @@ package manifest
 import (
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -21,6 +23,12 @@ func (r *Resource) Describe() string {
 		return fmt.Sprintf("%s %04o %s:%s", r.File.Path, r.File.Mode, r.File.Owner, r.File.Group)
 	case KindDownload:
 		d := r.Download.Path + " ← " + r.Download.URL
+		if r.Download.URL == "" {
+			d = r.Download.Path + " ← per architecture: " + strings.Join(slices.Sorted(maps.Keys(r.Download.Arch)), ", ")
+		}
+		if r.Download.Member != "" {
+			d += " (" + r.Download.Member + ")"
+		}
 		switch {
 		case len(r.Download.Fingerprints) > 0:
 			d += fmt.Sprintf(" (%d pinned key", len(r.Download.Fingerprints))
@@ -28,7 +36,7 @@ func (r *Resource) Describe() string {
 				d += "s"
 			}
 			d += ")"
-		case r.Download.SHA256 != "":
+		case r.Download.SHA256 != "" || r.Download.URL == "" && archPinned(r.Download.Arch):
 			d += " (sha256 pinned)"
 		default:
 			d += " (unpinned)"
@@ -92,4 +100,13 @@ func (m *Manifest) Render(w io.Writer, withContent bool) {
 			}
 		}
 	}
+}
+
+func archPinned(arch map[string]Source) bool {
+	for _, src := range arch {
+		if src.SHA256 == "" {
+			return false
+		}
+	}
+	return len(arch) > 0
 }

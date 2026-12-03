@@ -101,6 +101,12 @@ func (c *Config) Resolve(env string) (*Environment, error) {
 	if err := decodeInto(merge(asMap(c.doc["server"]), asMap(envDoc["server"])), &e.Server); err != nil {
 		return nil, fmt.Errorf("environments.%s: %w", env, err)
 	}
+	// Development catches mail (Mailpit) instead of inheriting production's
+	// relay, so mail from a copy of production's data never reaches real
+	// people. It sends real mail only with a server.mail of its own.
+	if _, own := asMap(envDoc["server"])["mail"]; env == DevelopmentEnv && !own {
+		e.Server.Mail = nil
+	}
 	if err := decodeInto(merge(asMap(c.doc["access"]), asMap(envDoc["access"])), &e.Access); err != nil {
 		return nil, fmt.Errorf("environments.%s.access: %w", env, err)
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/roots/trellis-cli/v2/internal/app"
+	"github.com/roots/trellis-cli/v2/internal/compile"
 	"github.com/roots/trellis-cli/v2/internal/config"
 	"github.com/roots/trellis-cli/v2/internal/devca"
 	"github.com/roots/trellis-cli/v2/internal/devvm"
@@ -34,6 +35,8 @@ type UpResult struct {
 	// it.
 	CA        string `json:"ca"`
 	TrustedCA bool   `json:"trusted_ca,omitempty"`
+	// Mail is development's mail catcher (Mailpit), when it has one.
+	Mail string `json:"mail,omitempty"`
 	// SetUp are the sites set up in the VM (WordPress: composer install).
 	SetUp []string  `json:"set_up,omitempty"`
 	Sites []SiteURL `json:"sites"`
@@ -142,6 +145,10 @@ func Up(ctx context.Context, f *app.Factory, opts UpOptions, progress UpProgress
 	for _, s := range e.Sites {
 		res.Hosts = append(res.Hosts, s.Domains()...)
 		res.Sites = append(res.Sites, SiteURL{Name: s.Name, URL: stack.Scheme(s) + "://" + s.Domain})
+	}
+	if domain := compile.MailpitDomain(e); domain != "" {
+		res.Hosts = append(res.Hosts, domain)
+		res.Mail = "https://" + domain
 	}
 	if !opts.NoHosts {
 		progress.Step("Pointing %s at %s in %s (sudo may ask for your password)…", strings.Join(res.Hosts, ", "), res.IP, f.HostsFile)

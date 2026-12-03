@@ -30,6 +30,13 @@ func NewDownload(path, url string, mode fs.FileMode) Resource {
 		Download: &Download{Path: path, URL: url, Mode: mode}}
 }
 
+// NewArchDownload downloads member out of a .tar.gz with a source per
+// server architecture (see Download.Arch).
+func NewArchDownload(path, member string, mode fs.FileMode, arch map[string]Source, notify ...Notify) Resource {
+	return Resource{Kind: KindDownload, Name: path, Phase: PhaseFiles, Notify: notify,
+		Download: &Download{Path: path, Member: member, Mode: mode, Arch: arch}}
+}
+
 func NewService(unit string, enabled *bool, active bool) Resource {
 	return Resource{Kind: KindService, Name: unit, Phase: PhaseServices,
 		Service: &Service{Unit: unit, Enabled: enabled, Active: active}}

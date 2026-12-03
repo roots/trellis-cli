@@ -2,7 +2,10 @@ package engine_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -47,6 +50,10 @@ func compileEnv(t testing.TB, proj, env string, mutate func(*config.Environment)
 	}
 	ms, err := compile.Compile(in)
 	if err != nil {
+		t.Fatal(err)
+	}
+	// As the agent does: this machine's downloads.
+	if err := ms.ForArch(runtime.GOARCH); err != nil {
 		t.Fatal(err)
 	}
 	return ms
@@ -792,5 +799,44 @@ func TestEnablingUnitsReloadsSystemdOnce(t *testing.T) {
 	}
 	if lastEnable < 0 || reloads != 1 {
 		t.Errorf("want one daemon-reload after the enables, got %d:\n%s", reloads, strings.Join(cmds, "\n"))
+	}
+}
+
+// A binary from a release archive: taken out, checked against its pinned
+// sha256, and replaced when the pin changes.
+func TestDownloadMember(t *testing.T) {
+	h := newFake()
+	url := "https://example.com/tool-linux-amd64.tar.gz"
+	data, _ := h.Fetch(context.Background(), url) // the fake's archive: one "tool"
+	h.ResetLog()
+	want := sha256.Sum256([]byte("binary from " + url))
+	pinned := hex.EncodeToString(want[:])
+	manifestWith := func(sum string) *manifest.Manifest {
+		m := manifest.New("n", nil)
+		_ = m.Add(manifest.NewArchDownload("/usr/local/bin/tool", "tool", 0o755, map[string]manifest.Source{runtime.GOARCH: {URL: url, SHA256: sum}}))
+		if err := m.ForArch(runtime.GOARCH); err != nil {
+			t.Fatal(err)
+		}
+		m.Finalize()
+		return m
+	}
+	m := manifestWith(pinned)
+	converge(t, h, m)
+	if f := h.Files["/usr/local/bin/tool"]; f == nil || string(f.Data) != "binary from "+url || f.Mode != 0o755 {
+		t.Fatalf("tool = %+v", f)
+	}
+	if p, _ := plan(t, h, m); !p.Empty() {
+		t.Errorf("not converged:\n%s", describe(p))
+	}
+	// Another version: the installed binary no longer matches.
+	if p, _ := plan(t, h, manifestWith(strings.Repeat("0", 64))); p.Empty() {
+		t.Error("a new pin didn't replace the binary")
+	}
+	// An archive whose binary doesn't match its pin is refused.
+	h.URLs = map[string][]byte{url: data}
+	bad := manifestWith(strings.Repeat("0", 64))
+	p, obs := plan(t, h, bad)
+	if _, err := engine.Apply(context.Background(), h, bad, p, obs.Previous, engine.Options{}); err == nil || !strings.Contains(err.Error(), "sha256 mismatch") {
+		t.Errorf("err = %v", err)
 	}
 }

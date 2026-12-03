@@ -1,0 +1,27 @@
+# Managed by Trellis: development's mail catcher, at https://{{ .Domain }}.
+[Unit]
+Description=Mailpit (development's mail catcher)
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/mailpit --listen 127.0.0.1:8025 --smtp 127.0.0.1:1025 --database /var/lib/mailpit/mailpit.db --disable-version-check --smtp-disable-rdns
+DynamicUser=yes
+StateDirectory=mailpit
+Restart=on-failure
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

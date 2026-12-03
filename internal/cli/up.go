@@ -47,6 +47,9 @@ here or with trellis exec development.`,
 			for _, s := range res.Sites {
 				result(f, "  %s", s.URL)
 			}
+			if res.Mail != "" {
+				result(f, "  %s (mail it sends)", res.Mail)
+			}
 			return nil
 		},
 	}

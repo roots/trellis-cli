@@ -38,7 +38,8 @@ func TestOpen(t *testing.T) {
 		}
 	}
 	e.run("open", "nope").want(t, 1, `there's no "nope" to open`, "site, admin, mail, analytics, shop")
-	e.run("open", "mail").want(t, 1, "mail catcher isn't built yet")
+	e.run("open", "mail", "--json").want(t, 0, `"url": "https://mail.example.test/"`)
+	e.run("open", "production", "mail").want(t, 1, "production sends real mail")
 	e.run("open", "production", "admin", "extra").want(t, 1, "too many arguments: extra")
 
 	// --json prints the URL and opens nothing.

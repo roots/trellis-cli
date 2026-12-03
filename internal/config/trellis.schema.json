@@ -301,7 +301,7 @@
         },
         "mail": {
           "$ref": "#/$defs/Mail",
-          "description": "SMTP relay for outgoing mail (msmtp)."
+          "description": "SMTP relay for outgoing mail (msmtp). Development doesn't inherit it: its mail is caught by Mailpit (https://mail.\u003cfirst site\u003e), unless development sets a server.mail of its own."
         },
         "mariadb": {
           "additionalProperties": {

@@ -169,6 +169,13 @@ func (f *Factory) devCerts(e *config.Environment) (map[string]compile.Cert, erro
 		}
 		certs[s.Name] = compile.Cert{Cert: c, Key: k}
 	}
+	if domain := compile.MailpitDomain(e); domain != "" {
+		c, k, err := ca.Issue([]string{domain}, f.Now())
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", domain, err)
+		}
+		certs[compile.MailpitCert] = compile.Cert{Cert: c, Key: k}
+	}
 	return certs, nil
 }
 

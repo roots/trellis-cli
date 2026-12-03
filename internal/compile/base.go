@@ -196,6 +196,10 @@ func (b *builder) fail2ban() {
 }
 
 func (b *builder) mail() {
+	if domain := MailpitDomain(b.env); domain != "" {
+		b.mailpit(domain)
+		return
+	}
 	mail := b.env.Server.Mail
 	if mail == nil {
 		return

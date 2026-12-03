@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"runtime"
 	"strings"
 
 	"github.com/roots/trellis-cli/v2/internal/engine"
@@ -95,6 +96,10 @@ func serve(ctx context.Context, h host.Host, lock Locker, in io.Reader, send fun
 	}
 	if req.Manifest == nil {
 		return fmt.Errorf("request has no manifest")
+	}
+	// Downloads that differ by architecture: this server's.
+	if err := req.Manifest.ForArch(runtime.GOARCH); err != nil {
+		return err
 	}
 	if err := req.Manifest.Validate(); err != nil {
 		return err

@@ -1,13 +1,18 @@
 package engine
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -485,6 +490,11 @@ func (r *run) download(d *manifest.Download) error {
 	if err != nil {
 		return err
 	}
+	if d.Member != "" {
+		if data, err = tarMember(data, d.Member); err != nil {
+			return fmt.Errorf("%s: %w", d.URL, err)
+		}
+	}
 	if d.SHA256 != "" {
 		sum := sha256.Sum256(data)
 		if got := hex.EncodeToString(sum[:]); !strings.EqualFold(got, d.SHA256) {
@@ -721,4 +731,25 @@ func (r *run) record(desired *manifest.Manifest, prev *state.Generation, number 
 		return err
 	}
 	return r.h.WriteFile(state.CurrentPath, b, 0o600, "root", "root", nil)
+}
+
+// tarMember returns the file name from a .tar.gz.
+func tarMember(tgz []byte, name string) ([]byte, error) {
+	gz, err := gzip.NewReader(bytes.NewReader(tgz))
+	if err != nil {
+		return nil, err
+	}
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil, fmt.Errorf("no %s in the archive", name)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if h.Typeflag == tar.TypeReg && strings.TrimPrefix(path.Clean(h.Name), "./") == name {
+			return io.ReadAll(io.LimitReader(tr, 512<<20))
+		}
+	}
 }

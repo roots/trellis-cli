@@ -19,8 +19,11 @@ CA signs the sites' certificates. `wp`, `ssh`, `open` and `db` are built (they r
 the server without the agent, so they start in about 0.1s). `open` takes
 the project's own shortcuts from `open:` in trellis.yml, as 1.x's
 trellis.cli.yml did; `db --tunnel` forwards a local port to MariaDB's
-socket for any SQL app. Still to come in phase 1: logs, Mailpit and Linux
-hosts.
+socket for any SQL app. Development's mail goes to Mailpit: msmtp (the
+system's sendmail) hands it over, Mailpit runs as a sandboxed service on
+127.0.0.1, and nginx serves it at https://mail.<first site> with a dev CA
+certificate. Development no longer inherits server.mail. Still to come in
+phase 1: logs and Linux hosts.
 
 Pulled forward from phase 3: `new` and `init`, with SSH key detection.
 `trellis new example.com && cd example.com && trellis up` works from

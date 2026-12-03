@@ -563,3 +563,32 @@ open:
 		}
 	}
 }
+
+// Development catches mail: it doesn't inherit production's relay, only
+// sends real mail with a server.mail of its own.
+func TestDevelopmentDoesntInheritMail(t *testing.T) {
+	yml := `
+version: 1
+access: { admins: [k] }
+server:
+  mail: { smtp: smtp.example.com:587, from: wp@example.com }
+sites: { a.com: { domain: a.com } }
+environments:
+  production: { host: 1.2.3.4 }
+  development: { sites: { a.com: { domain: a.test } } }
+`
+	c, err := Parse([]byte(yml))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := c.Resolve("production"); e.Server.Mail == nil {
+		t.Error("production lost its mail")
+	}
+	if e, _ := c.Resolve("development"); e.Server.Mail != nil {
+		t.Errorf("development inherited mail: %+v", e.Server.Mail)
+	}
+	c, _ = Parse([]byte(strings.Replace(yml, "development: {", "development: { server: { mail: { smtp: sandbox.example.com:2525 } },", 1)))
+	if e, err := c.Resolve("development"); err != nil || e.Server.Mail == nil || e.Server.Mail.SMTP != "sandbox.example.com:2525" {
+		t.Errorf("development's own mail: %+v %v", e, err)
+	}
+}

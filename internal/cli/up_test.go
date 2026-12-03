@@ -174,11 +174,24 @@ func TestUpAndDown(t *testing.T) {
 		t.Fatalf("vm = %+v", vm)
 	}
 	b, _ := os.ReadFile(hosts)
-	if !strings.Contains(string(b), "192.168.105.4 example.test\n") {
+	if !strings.Contains(string(b), "192.168.105.4 example.test mail.example.test\n") {
 		t.Errorf("hosts:\n%s", b)
 	}
 	if e.host.Files["/srv/www/example.com/current/.env"] == nil {
 		t.Error("development's .env isn't in the mounted site")
+	}
+	// Development's mail goes to Mailpit, at https://mail.example.test.
+	if !strings.Contains(r.out, "https://mail.example.test (mail it sends)") {
+		t.Errorf("up didn't say where mail goes:\n%s", r.out)
+	}
+	if u := e.host.Units["mailpit.service"]; u == nil || !u.Active || !u.Enabled {
+		t.Errorf("mailpit.service = %+v", u)
+	}
+	if rc := e.host.Files["/etc/msmtprc"]; rc == nil || !strings.Contains(string(rc.Data), "port 1025") {
+		t.Error("msmtp doesn't hand mail to Mailpit")
+	}
+	if bin := e.host.Files["/usr/local/bin/mailpit"]; bin == nil || !strings.Contains(string(bin.Data), "mailpit-linux-") {
+		t.Error("mailpit wasn't taken out of its release archive")
 	}
 	// The development CA was made, trusted, and signed the site's
 	// certificate.

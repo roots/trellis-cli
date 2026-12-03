@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/roots/trellis-cli/v2/internal/app"
+	"github.com/roots/trellis-cli/v2/internal/compile"
 	"github.com/roots/trellis-cli/v2/internal/config"
 	"github.com/roots/trellis-cli/v2/internal/stack"
 	"github.com/roots/trellis-cli/v2/internal/stacks"
@@ -113,7 +114,12 @@ func openURL(f *app.Factory, args []string) (string, error) {
 		}
 		return base + a.AdminPath(s), nil
 	case name == "mail":
-		return "", app.Errorf("development's mail catcher isn't built yet")
+		domain := compile.MailpitDomain(e)
+		if domain == "" {
+			return "", app.Errorf("%s sends real mail: mail is development's mail catcher", e.Name).
+				WithHint("trellis open mail (in development)")
+		}
+		return "https://" + domain + "/", nil
 	}
 	return base + "/", nil
 }

@@ -51,7 +51,7 @@ var schemaDescriptions = map[string]string{
 	"Server.auto_updates": "What unattended-upgrades installs daily (around 6:00 server time): all (default: the distro's security and bugfix updates, plus bugfix and security releases of nginx, PHP and MariaDB within its series), distro (the distro's default: its security updates only) or false (nothing automatic; `trellis server update` installs what all would).",
 	"Server.php":          "PHP version, php.ini settings and PHP-FPM pool settings.",
 	"Server.mariadb":      "MariaDB [mysqld] settings (e.g. innodb_buffer_pool_size: 512M).",
-	"Server.mail":         "SMTP relay for outgoing mail (msmtp).",
+	"Server.mail":         "SMTP relay for outgoing mail (msmtp). Development doesn't inherit it: its mail is caught by Mailpit (https://mail.<first site>), unless development sets a server.mail of its own.",
 	"Server.ssh":          "Who can reach SSH.",
 	"Server.fail2ban":     "WordPress fail2ban jails (sshd's is always on).",
 	"Server.firewall":     "Ports to open beyond SSH (ssh.allow_from), 80 and 443.",

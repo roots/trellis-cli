@@ -68,6 +68,9 @@ func fakeGitHub(t *testing.T, fail bool) github.Client {
 type fakeTools struct{}
 
 func (fakeTools) Resolve(_ context.Context, name string) (lock.Tool, error) {
+	if lock.ArchTool(name) {
+		return lock.Tool{Version: "9.9.9", Arch: map[string]string{"amd64": strings.Repeat("b", 64), "arm64": strings.Repeat("c", 64)}}, nil
+	}
 	return lock.Tool{Version: "9.9.9", SHA256: strings.Repeat("a", 64)}, nil
 }
 
