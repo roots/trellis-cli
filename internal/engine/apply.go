@@ -694,7 +694,7 @@ func ignoreMissingUnit(err error) error {
 // record writes the new generation. On failure only completed resources
 // are trusted; everything else attempted stays owned (pending).
 func (r *run) record(desired *manifest.Manifest, prev *state.Generation, number int, failed bool) error {
-	g := &state.Generation{Number: number, Failed: failed}
+	g := &state.Generation{Number: number, Time: r.opts.Now().UTC(), Failed: failed}
 	// Generations are stored redacted: they record what was applied (by
 	// digest), never the secrets themselves, so rotated passwords don't
 	// linger in history.

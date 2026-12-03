@@ -15,6 +15,7 @@ Develop
   exec <env> [site] -- <cmd> Run a command on a server, in the site's release, as web
 
 Ship
+  status [env]...            Show whether servers and sites are OK
   deploy <env> [site]        Build the site's branch and release it (--ref for another commit)
   rollback <env> [site]      Switch back to the previous release
   plan <env>...              Show what apply would change on servers
@@ -31,7 +32,8 @@ Project
   eject <template>           Copy a built-in config template into the project to customize it
 
 Environments are the names under `environments:` in trellis.yml. Commands
-that change a server always need one.
+that change a server always need one. In a project, `trellis` alone is
+`trellis status`.
 
 Options
   -C, --dir dir    Run as if trellis was started in dir

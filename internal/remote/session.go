@@ -141,6 +141,25 @@ func (s *Session) Upgrade(ctx context.Context, srv *Server, m *manifest.Manifest
 	return res, err
 }
 
+// Status reports the server's health and sites' releases, with a plan for
+// m when it's given and no apply or deploy is running.
+func (s *Session) Status(ctx context.Context, srv *Server, m *manifest.Manifest, sites []string) (*agent.StatusResult, *engine.Plan, error) {
+	var res *agent.StatusResult
+	var plan *engine.Plan
+	err := s.call(ctx, srv, agent.Request{Mode: agent.ModeStatus, Manifest: m, Sites: sites}, nil, func(msg agent.Message) {
+		if msg.Plan != nil {
+			plan = msg.Plan
+		}
+		if msg.Status != nil {
+			res = msg.Status
+		}
+	})
+	if err == nil && res == nil {
+		err = fmt.Errorf("%s: the agent returned no status", srv.Name)
+	}
+	return res, plan, err
+}
+
 // Artifact is a built release to upload.
 type Artifact struct {
 	Data   []byte

@@ -17,7 +17,8 @@ Usage: trellis <command> [environment] [site] [arguments] [options]
 {{range .Entries}}  {{rpad .Use $w}} {{.Short}}
 {{end}}{{end}}
 Environments are the names under ` + "`environments:`" + ` in trellis.yml. Commands
-that change a server always need one.
+that change a server always need one. In a project, ` + "`trellis`" + ` alone is
+` + "`trellis status`" + `.
 
 Options
 {{.PersistentFlags.FlagUsages | trimTrailingWhitespaces}}

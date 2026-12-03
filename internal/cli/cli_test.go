@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"flag"
 	"os"
@@ -42,6 +43,10 @@ type env struct {
 	tools  lock.ToolResolver
 	// trust stands in for the System keychain (up).
 	trust fakeTrust
+	// net and roots stand in for the network and the CAs this machine
+	// trusts (status).
+	net   *fakeNet
+	roots *x509.CertPool
 }
 
 // newEnv copies a test project into site/trellis/ of a temporary
@@ -100,6 +105,8 @@ func (e *env) run(args ...string) run {
 		KeyFetcher: e.keys,
 		Tools:      e.tools,
 		CATrust:    &e.trust,
+		Net:        e.net,
+		Roots:      e.roots,
 	}
 	code := cli.Execute(f, append([]string{"-C", e.dir}, args...))
 	return run{out.String(), errOut.String(), code}
@@ -122,7 +129,7 @@ func (r run) want(t *testing.T, code int, contains ...string) {
 func TestHelp(t *testing.T) {
 	e := newEnv(t, "minimal")
 	for _, args := range [][]string{
-		{}, {"new"}, {"init"}, {"up"}, {"down"}, {"open"}, {"wp"}, {"db"}, {"logs"}, {"ssh"}, {"exec"}, {"deploy"}, {"rollback"}, {"plan"}, {"apply"}, {"server"}, {"server", "update"},
+		{}, {"new"}, {"init"}, {"up"}, {"down"}, {"open"}, {"wp"}, {"db"}, {"logs"}, {"ssh"}, {"exec"}, {"status"}, {"deploy"}, {"rollback"}, {"plan"}, {"apply"}, {"server"}, {"server", "update"},
 		{"check"}, {"show"}, {"secrets"}, {"secrets", "set"}, {"lock"}, {"eject"},
 	} {
 		name := strings.Join(append([]string{"trellis"}, args...), "-")

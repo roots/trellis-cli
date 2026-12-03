@@ -125,7 +125,7 @@ func (f *Fake) Stat(path string, hash bool) (state.FileInfo, error) {
 	if !ok {
 		return state.FileInfo{}, nil
 	}
-	fi := state.FileInfo{Exists: true, Mode: file.Mode, Owner: file.Owner, Group: file.Group}
+	fi := state.FileInfo{Exists: true, IsDir: file.Mode.IsDir(), Mode: file.Mode, Owner: file.Owner, Group: file.Group}
 	if hash {
 		sum := sha256.Sum256(file.Data)
 		fi.SHA256 = hex.EncodeToString(sum[:])

@@ -11,17 +11,17 @@ import (
 	"fmt"
 	"io"
 	"runtime"
-	"strings"
 
 	"github.com/roots/trellis-cli/v2/internal/engine"
 	"github.com/roots/trellis-cli/v2/internal/host"
 	"github.com/roots/trellis-cli/v2/internal/manifest"
 	"github.com/roots/trellis-cli/v2/internal/release"
+	"github.com/roots/trellis-cli/v2/internal/state"
 )
 
 // Protocol version; bump on incompatible changes. The CLI embeds the
 // agent it speaks to, so a mismatch means a stale agent on the server.
-const Protocol = 1
+const Protocol = 2
 
 type Mode string
 
@@ -31,6 +31,10 @@ const (
 	ModeDeploy   Mode = "deploy"
 	ModeRollback Mode = "rollback"
 	ModeUpgrade  Mode = "upgrade"
+	// ModeStatus reports the server's health and sites' releases, and
+	// plans the manifest, if there is one, unless an apply or deploy is
+	// running.
+	ModeStatus Mode = "status"
 )
 
 type Request struct {
@@ -43,6 +47,8 @@ type Request struct {
 
 	Deploy   *release.Spec    `json:"deploy,omitempty"`
 	Rollback *RollbackRequest `json:"rollback,omitempty"`
+	// Sites are the sites a status request reports releases for.
+	Sites []string `json:"sites,omitempty"`
 }
 
 // RollbackRequest switches a site back to its previous release, then
@@ -50,6 +56,16 @@ type Request struct {
 type RollbackRequest struct {
 	Site  string         `json:"site"`
 	Units []release.Unit `json:"units,omitempty"`
+}
+
+// StatusResult answers a status request.
+type StatusResult struct {
+	engine.ServerStatus
+	// Busy says what's running (an apply or a deploy) when there's no plan
+	// because of it.
+	Busy string `json:"busy,omitempty"`
+	// PlanError is why the manifest couldn't be planned.
+	PlanError string `json:"plan_error,omitempty"`
 }
 
 // ReleaseResult reports a deploy or rollback.
@@ -65,6 +81,7 @@ type Message struct {
 	Result  *engine.Result        `json:"result,omitempty"`
 	Release *ReleaseResult        `json:"release,omitempty"`
 	Upgrade *engine.UpgradeResult `json:"upgrade,omitempty"`
+	Status  *StatusResult         `json:"status,omitempty"`
 	Error   string                `json:"error,omitempty"`
 }
 
@@ -91,21 +108,18 @@ func serve(ctx context.Context, h host.Host, lock Locker, in io.Reader, send fun
 	if req.Protocol != Protocol {
 		return fmt.Errorf("protocol mismatch: client %d, agent %d (re-upload the agent)", req.Protocol, Protocol)
 	}
-	if req.Mode == ModeDeploy || req.Mode == ModeRollback {
+	switch req.Mode {
+	case ModeDeploy, ModeRollback:
 		return serveRelease(ctx, h, lock, req, send)
+	case ModeStatus:
+		return serveStatus(ctx, h, lock, req, send)
 	}
 	if req.Manifest == nil {
 		return fmt.Errorf("request has no manifest")
 	}
-	// Downloads that differ by architecture: this server's.
-	if err := req.Manifest.ForArch(runtime.GOARCH); err != nil {
+	if err := prepare(req.Manifest); err != nil {
 		return err
 	}
-	if err := req.Manifest.Validate(); err != nil {
-		return err
-	}
-	req.Manifest.Finalize()
-
 	if lock != nil {
 		unlock, err := lock(false)
 		if err != nil {
@@ -149,6 +163,58 @@ func serve(ctx context.Context, h host.Host, lock Locker, in io.Reader, send fun
 		return err
 	}
 	send(Message{Type: "result", Result: res})
+	return nil
+}
+
+// prepare readies a manifest from the CLI for planning on this server.
+func prepare(m *manifest.Manifest) error {
+	// Downloads that differ by architecture: this server's.
+	if err := m.ForArch(runtime.GOARCH); err != nil {
+		return err
+	}
+	if err := m.Validate(); err != nil {
+		return err
+	}
+	m.Finalize()
+	return nil
+}
+
+// serveStatus reports the server's status, then its plan for the
+// manifest (if any). An apply or deploy in progress isn't waited for: the
+// status says so, without a plan.
+func serveStatus(ctx context.Context, h host.Host, lock Locker, req Request, send func(Message)) error {
+	st, err := engine.Status(ctx, h, req.Sites)
+	if err != nil {
+		return err
+	}
+	res := &StatusResult{ServerStatus: *st}
+	defer func() { send(Message{Type: "result", Status: res}) }()
+	if lock != nil {
+		unlock, err := lock(false)
+		if err != nil {
+			res.Busy = err.Error()
+			return nil
+		}
+		// Only to see whether something is running: status is asked often
+		// (monitoring), and must never make a deploy fail by holding it.
+		unlock()
+	}
+	if req.Manifest == nil {
+		return nil
+	}
+	err = prepare(req.Manifest)
+	if err == nil {
+		err = checkOS(h, req.Manifest.OS)
+	}
+	var obs *state.Observed
+	if err == nil {
+		obs, err = engine.Observe(ctx, h, req.Manifest)
+	}
+	if err != nil {
+		res.PlanError = err.Error()
+		return nil
+	}
+	send(Message{Type: "plan", Plan: engine.Compute(req.Manifest, obs).Redacted()})
 	return nil
 }
 
@@ -198,29 +264,9 @@ func checkOS(h host.Host, want string) error {
 	if err != nil {
 		return fmt.Errorf("read /etc/os-release: %w", err)
 	}
-	have := OSRelease(b)
+	have := engine.OSRelease(b)
 	if have != want {
 		return fmt.Errorf("the server runs %s but trellis.yml says os: %s", have, want)
 	}
 	return nil
-}
-
-// OSRelease returns "<ID>-<VERSION_ID>" (e.g. ubuntu-24.04, debian-13)
-// from /etc/os-release.
-func OSRelease(b []byte) string {
-	var id, version string
-	for _, line := range strings.Split(string(b), "\n") {
-		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
-		if !ok {
-			continue
-		}
-		v = strings.Trim(v, `"'`)
-		switch k {
-		case "ID":
-			id = v
-		case "VERSION_ID":
-			version = v
-		}
-	}
-	return id + "-" + version
 }

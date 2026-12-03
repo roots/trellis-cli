@@ -46,6 +46,7 @@ func NewRoot(f *app.Factory) *cobra.Command {
 		Version:       f.Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		RunE:          rootStatus(f),
 		PersistentPreRun: func(*cobra.Command, []string) {
 			if noColor {
 				f.IO.DisableColor()
@@ -81,7 +82,7 @@ func NewRoot(f *app.Factory) *cobra.Command {
 	root.AddGroup(groups...)
 	root.AddCommand(
 		newNew(f), newInit(f), newUp(f), newDown(f), newOpen(f), newWP(f), newDB(f), newLogs(f), newSSH(f), newExec(f),
-		newDeploy(f), newRollback(f), newPlan(f, false), newPlan(f, true),
+		newStatus(f), newDeploy(f), newRollback(f), newPlan(f, false), newPlan(f, true),
 		newServer(f),
 		newCheck(f), newShow(f), newSecrets(f), newLock(f), newEject(f),
 	)

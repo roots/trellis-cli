@@ -27,7 +27,15 @@ site's errors and events from the journal, where nginx's errors, PHP's
 errors and PHP-FPM's messages now go, tagged per site (WP-Cron's units
 carry a TRELLIS_SITE field); requests stay in gzipped access logs (the
 journal took 44 times the space) and `--access` merges them into the same
-timeline by nginx's $msec. Still to come in phase 1: Linux hosts.
+timeline by nginx's $msec. Still to come in phase 1: Linux hosts, after
+the other phases.
+
+Phase 2 is built: `status`, and `trellis` alone in a project. One agent
+request (mode `status`, protocol 2) reports the server and plans the
+manifest, without waiting if an apply or a deploy is running. DNS and one
+request per site are checked from your machine; requests go to the server
+itself, so a site can be checked before DNS points at it. Generations
+record when they were applied. About 0.15s against a VM.
 
 Pulled forward from phase 3: `new` and `init`, with SSH key detection.
 `trellis new example.com && cd example.com && trellis up` works from
@@ -281,7 +289,7 @@ golden help and JSON tests, and the fresh-VM scripts pass.
 *Done when* a teammate clones a project, runs `trellis up`, and gets a
 trusted https://example.test where edits show up live.
 
-### Phase 2: Status (medium)
+### Phase 2: Status (medium, built)
 
 `status [env]` runs across environments in parallel, and bare `trellis`
 shows it for every environment.

@@ -94,8 +94,10 @@ one object per line.`,
 // ANSI colors for log sources and levels.
 const (
 	ansiReset  = "\x1b[0m"
+	ansiBold   = "\x1b[1m"
 	ansiDim    = "\x1b[2m"
 	ansiRed    = "\x1b[31m"
+	ansiGreen  = "\x1b[32m"
 	ansiYellow = "\x1b[33m"
 )
 

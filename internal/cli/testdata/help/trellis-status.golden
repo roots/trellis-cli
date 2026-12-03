@@ -1,0 +1,18 @@
+Usage: trellis status [env]... [options]
+
+Shows each environment (every one, unless you name some), all at once:
+
+  each site     what it answers (asked directly of its server, so it works
+                before DNS points there), its release, and its certificate
+  trellis.yml   whether the server has what it says, and the last apply
+  updates       packages waiting, and whether a reboot is needed
+  server        its failed units, disks and memory
+
+Below each are the problems that need attention: ✗ is an error, ! a warning.
+It exits 1 if there's an error or a server can't be reached. Nothing
+changes on servers.
+
+Examples
+  trellis status
+  trellis status production
+  trellis status production --json

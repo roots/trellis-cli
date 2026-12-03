@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/roots/trellis-cli/v2/internal/devvm"
 	"github.com/roots/trellis-cli/v2/internal/github"
 	"github.com/roots/trellis-cli/v2/internal/lock"
+	"github.com/roots/trellis-cli/v2/internal/probe"
 	"github.com/roots/trellis-cli/v2/internal/project"
 	"github.com/roots/trellis-cli/v2/internal/remote"
 	"github.com/roots/trellis-cli/v2/internal/secrets"
@@ -52,6 +54,10 @@ type Factory struct {
 	// CATrust makes this machine trust the development CA (nil: macOS's
 	// System keychain).
 	CATrust devca.Truster
+	// Net looks at sites from this machine (status), and Roots are the CAs
+	// it trusts (nil: the system's).
+	Net   probe.Net
+	Roots *x509.CertPool
 
 	project *project.Project
 	// limaVMs are VMs this run already looked up (trellis up), so its
@@ -92,6 +98,7 @@ func New(version string) *Factory {
 		GitHub:     github.Client{UserAgent: "trellis-cli/" + version},
 		KeyFetcher: lock.HTTPKeyFetcher{},
 		Tools:      lock.HTTPToolResolver{},
+		Net:        probe.System{UserAgent: "trellis-cli/" + version},
 	}
 }
 
@@ -314,8 +321,13 @@ func (f *Factory) Session(ctx context.Context, env *config.Environment, role Rol
 	if err != nil {
 		return nil, nil, err
 	}
-	t := ep.Target
-	s := &remote.Session{SSH: ep.SSH, Host: t.Host, Port: t.Port, User: t.User, RunAs: t.RunAs, FindBinary: f.FindAgent}
+	s := f.SessionAt(ep)
 	srv, err := s.Connect(ctx, env)
 	return s, srv, err
+}
+
+// SessionAt is a session with the server at ep, not connected yet.
+func (f *Factory) SessionAt(ep *Endpoint) *remote.Session {
+	t := ep.Target
+	return &remote.Session{SSH: ep.SSH, Host: t.Host, Port: t.Port, User: t.User, RunAs: t.RunAs, FindBinary: f.FindAgent}
 }

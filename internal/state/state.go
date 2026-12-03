@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"time"
 
 	"github.com/roots/trellis-cli/v2/internal/manifest"
 )
@@ -80,7 +81,9 @@ func NewObserved() *Observed {
 // confirmed (a failed run); they are still owned, so pruning sees them,
 // but their digests are not trusted.
 type Generation struct {
-	Number   int                 `json:"number"`
+	Number int `json:"number"`
+	// Time is when it was applied, by the server's clock.
+	Time     time.Time           `json:"time"`
 	Failed   bool                `json:"failed,omitempty"`
 	Manifest *manifest.Manifest  `json:"manifest"`
 	Pending  []manifest.Resource `json:"pending,omitempty"`
