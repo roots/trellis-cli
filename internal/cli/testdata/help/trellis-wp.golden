@@ -1,0 +1,14 @@
+Usage: trellis wp [env] [site] <command> [options]
+
+Runs WP-CLI on the environment's server, in the site's current release, as
+web (the user PHP runs as), with a terminal when you have one.
+
+The first argument is an environment only if trellis.yml has one by that
+name, and the next a site only if the environment has it; everything else
+is WP-CLI's. Put -- first for a command that starts with a flag.
+
+Examples
+  trellis wp plugin list
+  trellis wp production plugin install query-monitor --activate
+  trellis wp staging shop.example.com cache flush
+  trellis wp -- --info

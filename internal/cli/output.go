@@ -3,7 +3,9 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os/exec"
 
 	"github.com/roots/trellis-cli/v2/internal/app"
 	"github.com/roots/trellis-cli/v2/internal/engine"
@@ -50,4 +52,15 @@ func result(f *app.Factory, format string, args ...any) {
 // event prints a step on a server as it happens.
 func event(f *app.Factory) func(engine.Event) {
 	return func(e engine.Event) { fmt.Fprintln(f.IO.ErrOut, e.String()) }
+}
+
+// passExit makes a remote command's failure trellis's own exit status,
+// without a message: the command printed its error. ssh's own failures
+// (exit 255: couldn't connect or log in) keep theirs.
+func passExit(err error) error {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && ee.ExitCode() > 0 && ee.ExitCode() != 255 {
+		return app.Exit(ee.ExitCode())
+	}
+	return err
 }

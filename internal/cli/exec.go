@@ -36,14 +36,14 @@ one. Everything after -- is the command.`,
 			if err != nil {
 				return err
 			}
-			sess, srv, err := f.Session(cmd.Context(), e, app.Admin)
+			ep, err := f.Endpoint(cmd.Context(), e, app.Admin)
 			if err != nil {
 				return err
 			}
-			t := srv.Target
+			t := ep.Target
 			t.RunAs = "web"
 			dir := path.Join(release.Root, s.Name, "current")
-			return sess.SSH.Interactive(cmd.Context(), t, dir, command, f.IO.CanPrompt(), f.IO.In, f.IO.Out, f.IO.ErrOut)
+			return passExit(ep.SSH.Interactive(cmd.Context(), t, dir, command, tty(f), f.IO.In, f.IO.Out, f.IO.ErrOut))
 		},
 	}
 }

@@ -1,0 +1,15 @@
+Usage: trellis ssh [env] [-- <command>] [options]
+
+Logs in to the environment's server (development's VM unless you name an
+environment) as admin, who has passwordless sudo, or with --as, as web
+(the user PHP and deploys run as) or root. Everything after -- runs
+instead of a shell.
+
+Options
+      --as user   Log in as user: admin, web or root (default "admin")
+
+Examples
+  trellis ssh
+  trellis ssh production
+  trellis ssh production --as web
+  trellis ssh production -- df -h

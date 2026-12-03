@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -341,6 +342,25 @@ func (s *SSH) Upload(ctx context.Context, t Target, data []byte, sha256hex, path
 	script := fmt.Sprintf(`set -e; d=$(dirname %[1]s); mkdir -p "$d"; f=$(mktemp "$d/.upload-XXXXXX"); trap 'rm -f "$f"' EXIT; cat > "$f"; echo "%[2]s  $f" | sha256sum -c --quiet; chmod 0644 "$f"; mv "$f" %[1]s`,
 		shellQuote(path), sha256hex)
 	return s.Run(ctx, t, sudo(t)+"sh -c "+shellQuote(script), bytes.NewReader(data), io.Discard)
+}
+
+// Shell logs in to t for a person: a login shell, or argv when given, with
+// a terminal (-t) when tty. Nothing is prefixed: argv says what to become
+// (sudo -i, sudo -iu web).
+func (s *SSH) Shell(ctx context.Context, t Target, argv []string, tty bool, stdin io.Reader, stdout, stderr io.Writer) error {
+	quoted := make([]string, len(argv))
+	for i, a := range argv {
+		quoted[i] = shellQuote(a)
+	}
+	full := s.Argv(t, strings.Join(quoted, " "))
+	if len(argv) == 0 {
+		full = full[:len(full)-2] // no command: the user's login shell
+	}
+	if tty {
+		i := slices.Index(full, t.User+"@"+t.Host)
+		full = append(full[:i:i], append([]string{"-t"}, full[i:]...)...)
+	}
+	return s.Exec.Run(ctx, full, stdin, stdout, stderr)
 }
 
 // Interactive runs argv in dir on t, as t.RunAs (or root), with the given

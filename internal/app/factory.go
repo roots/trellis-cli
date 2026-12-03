@@ -242,8 +242,19 @@ const (
 	Deployer
 )
 
-// Session connects to env's server as role, honouring Conn.
-func (f *Factory) Session(ctx context.Context, env *config.Environment, role Role) (*remote.Session, *remote.Server, error) {
+// Endpoint is how to reach an environment's server.
+type Endpoint struct {
+	SSH    *remote.SSH
+	Target remote.Target
+	// VM reports that the server is a local Lima VM, whose user (Lima's
+	// own, with passwordless sudo) stands in for root and admin.
+	VM bool
+}
+
+// Endpoint resolves how to reach env's server as role, honouring Conn,
+// without logging in: interactive commands (wp, ssh, exec) need nothing
+// more. Development without a host is the VM trellis up runs.
+func (f *Factory) Endpoint(ctx context.Context, env *config.Environment, role Role) (*Endpoint, error) {
 	user, runAs := "root", ""
 	if env.User != "" {
 		user = env.User
@@ -267,9 +278,9 @@ func (f *Factory) Session(ctx context.Context, env *config.Environment, role Rol
 		}
 		if err != nil {
 			if f.Conn.Lima == "" {
-				return nil, nil, &Error{Message: err.Error(), Hint: "start the development VM with `trellis up`", Err: err}
+				return nil, &Error{Message: err.Error(), Hint: "start the development VM with `trellis up`", Err: err}
 			}
-			return nil, nil, err
+			return nil, err
 		}
 		host, port, user = "127.0.0.1", vm.Port, vm.User
 		ssh.Options = append(vm.Options(), f.Conn.SSHOptions...)
@@ -277,10 +288,27 @@ func (f *Factory) Session(ctx context.Context, env *config.Environment, role Rol
 	if f.Conn.User != "" {
 		user = f.Conn.User
 	}
-	if host == "" && env.Host == "" {
-		return nil, nil, Errorf("environment %s has no host", env.Name).WithHint("set environments.%s.host in trellis.yml", env.Name)
+	if host == "" {
+		host = env.Host
 	}
-	s := &remote.Session{SSH: ssh, Host: host, Port: port, User: user, RunAs: runAs, FindBinary: f.FindAgent}
+	if host == "" {
+		return nil, Errorf("environment %s has no host", env.Name).WithHint("set environments.%s.host in trellis.yml", env.Name)
+	}
+	if port == 0 {
+		port = env.Port
+	}
+	return &Endpoint{SSH: ssh, Target: remote.Target{Host: host, Port: port, User: user, RunAs: runAs}, VM: lima != ""}, nil
+}
+
+// Session connects to env's server as role, honouring Conn, and makes sure
+// the agent is there.
+func (f *Factory) Session(ctx context.Context, env *config.Environment, role Role) (*remote.Session, *remote.Server, error) {
+	ep, err := f.Endpoint(ctx, env, role)
+	if err != nil {
+		return nil, nil, err
+	}
+	t := ep.Target
+	s := &remote.Session{SSH: ep.SSH, Host: t.Host, Port: t.Port, User: t.User, RunAs: t.RunAs, FindBinary: f.FindAgent}
 	srv, err := s.Connect(ctx, env)
 	return s, srv, err
 }

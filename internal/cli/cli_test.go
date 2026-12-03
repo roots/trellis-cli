@@ -122,7 +122,7 @@ func (r run) want(t *testing.T, code int, contains ...string) {
 func TestHelp(t *testing.T) {
 	e := newEnv(t, "minimal")
 	for _, args := range [][]string{
-		{}, {"new"}, {"init"}, {"up"}, {"down"}, {"exec"}, {"deploy"}, {"rollback"}, {"plan"}, {"apply"}, {"server"}, {"server", "update"},
+		{}, {"new"}, {"init"}, {"up"}, {"down"}, {"wp"}, {"ssh"}, {"exec"}, {"deploy"}, {"rollback"}, {"plan"}, {"apply"}, {"server"}, {"server", "update"},
 		{"check"}, {"show"}, {"secrets"}, {"secrets", "set"}, {"lock"}, {"eject"},
 	} {
 		name := strings.Join(append([]string{"trellis"}, args...), "-")

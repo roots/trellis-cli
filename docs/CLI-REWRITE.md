@@ -15,8 +15,9 @@ show, secrets, lock and eject.
 Phase 1 so far: `up` and `down` (macOS; the VM is trellis-<first site>,
 with each site's source mounted at /srv/www/<site>/current and .env written
 there; a site without vendor/ gets composer install in the VM). Development commands reach that VM without --lima. The development
-CA signs the sites' certificates. Still to come in phase 1: Mailpit, Linux
-hosts, and open, wp, logs, ssh and db.
+CA signs the sites' certificates. `wp` and `ssh` are built (they reach the server
+without the agent, so they start in about 0.1s). Still to come in phase 1:
+open (under discussion), logs, db, Mailpit and Linux hosts.
 
 Pulled forward from phase 3: `new` and `init`, with SSH key detection.
 `trellis new example.com && cd example.com && trellis up` works from
