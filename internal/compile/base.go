@@ -108,12 +108,21 @@ func (b *builder) users() {
 	}
 
 	admins := b.keys(b.env.Access.Admins, "access.admins")
+	if len(admins) == 0 && len(b.errs) == 0 && b.env.Name != config.DevelopmentEnv {
+		b.Errorf("access.admins has no SSH keys (you would be locked out)")
+	}
 	b.Add(
-		m.NewFile("/home/admin/.ssh/authorized_keys", admins, 0o600, "admin", "admin"),
-		m.NewFile("/root/.ssh/authorized_keys", admins, 0o600, "root", "root"),
+		m.NewFile("/home/admin/.ssh/authorized_keys", authorizedKeys(admins), 0o600, "admin", "admin"),
+		m.NewFile("/root/.ssh/authorized_keys", authorizedKeys(admins), 0o600, "root", "root"),
 	)
-
-	b.Add(m.NewFile("/home/web/.ssh/authorized_keys", b.keys(b.env.Access.Deployers(), "access"), 0o600, "web", "www-data"))
+	// Admins can always deploy: they're root.
+	web := slices.Clone(admins)
+	for _, k := range b.keys(b.env.Access.Deploy, "access.deploy") {
+		if !slices.ContainsFunc(web, func(h string) bool { return access.Blob(h) == access.Blob(k) }) {
+			web = append(web, k)
+		}
+	}
+	b.Add(m.NewFile("/home/web/.ssh/authorized_keys", authorizedKeys(web), 0o600, "web", "www-data"))
 }
 
 // sudoers writes who may use sudo. It comes after the stacks, which say
@@ -132,17 +141,17 @@ func (b *builder) sudoers() {
 // sharedName maps a writable release path to its directory under shared/.
 func sharedName(p string) string { return config.SharedName(p) }
 
-// keys resolves key references to authorized_keys content: their SSH keys
-// (age keys only decrypt secrets).
-func (b *builder) keys(refs []string, where string) string {
+// keys resolves key references to their SSH keys (age keys only decrypt
+// secrets).
+func (b *builder) keys(refs []string, where string) []string {
 	keys, errs := access.ResolveKeys(refs, b.in.Project)
 	for _, err := range errs {
 		b.Errorf("%s: %v", where, err)
 	}
-	keys = access.SSH(keys)
-	if len(keys) == 0 && len(errs) == 0 && b.env.Name != config.DevelopmentEnv {
-		b.Errorf("%s has no SSH keys (you would be locked out)", where)
-	}
+	return access.SSH(keys)
+}
+
+func authorizedKeys(keys []string) string {
 	return "# Managed by Trellis.\n" + strings.Join(keys, "\n") + "\n"
 }
 

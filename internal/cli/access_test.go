@@ -407,7 +407,11 @@ func TestAccessGitHubUsers(t *testing.T) {
 	write(t, filepath.Join(tm.dir, "trellis.yml"), byHand)
 	hint := "github:alice: trellis.yml doesn't take GitHub users: remove it there, then run `trellis access add github:alice`"
 	tm.run("plan", "production").want(t, 1, hint)
-	tm.run("check", "production").want(t, 1, hint)
+	r := tm.run("check", "production")
+	r.want(t, 1, hint)
+	if strings.Count(r.out, hint) != 1 {
+		t.Errorf("said more than once:\n%s", r.out)
+	}
 	tm.run("access", "list").want(t, 0, "! "+hint)
 	tm.run("access", "add", "github:alice").want(t, 1, hint)
 	if tm.has("keys/alice.pub") {
