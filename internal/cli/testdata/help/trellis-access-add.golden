@@ -1,0 +1,27 @@
+Usage: trellis access add <who> [env]... [options]
+
+Adds someone's public keys to keys/<name>.pub and gives them a role in the
+environments you name (everywhere, unless you name some), then re-encrypts
+the secrets of environments where they can read them. <who> is:
+
+  github:<user>  their SSH keys on GitHub, fetched now; adding them again
+                 fetches them again
+  a public key   an SSH key or its file, or an age key (age1…)
+  a name         someone in keys/, to give them a role or an environment
+
+A new person is an admin, unless --role says otherwise (an age key only
+decrypts secrets). Another key for someone leaves what they can do as it
+is, except that an age key lets them decrypt secrets.
+
+Secrets are decrypted with ed25519 and RSA SSH keys on disk. With another
+type, or one only in an SSH agent (1Password's), they run `trellis secrets
+keygen` and you add the age key it prints, with --name.
+
+Options
+      --name string   Whose key it is (default: the GitHub user, or who the key's comment names)
+      --role string   What they can do: admin, deploy or secrets
+
+Examples
+  trellis access add github:alice
+  trellis access add github:bob staging --role deploy
+  trellis access add age1… --name alice

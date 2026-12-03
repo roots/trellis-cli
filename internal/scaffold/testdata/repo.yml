@@ -8,13 +8,10 @@ server:
   php:
     version: "8.3"
 
-# Admins log in to servers as root and can decrypt secrets/; deploy keys
-# log in as web. Each is github:<user>, file:<path> or a public key.
+# Admins log in to servers as root, deploy, and can decrypt secrets/. Add
+# people with trellis access add.
 access:
-  admins: [github:scott]
-  deploy: [github:scott]
-  # scott's Trellis age key
-  recipients: [age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq]
+  admins: [file:keys/scott.pub]
 
 sites:
   example.com:

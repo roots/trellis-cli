@@ -21,6 +21,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/roots/trellis-cli/v2/internal/access"
 	"github.com/roots/trellis-cli/v2/internal/github"
 	"github.com/roots/trellis-cli/v2/internal/lock"
 )
@@ -191,8 +192,8 @@ func TestNewWithYourSSHKeyFile(t *testing.T) {
 			t.Errorf("trellis.yml lacks %q:\n%s", want, yml)
 		}
 	}
-	if strings.Contains(yml, "recipients") {
-		t.Errorf("your key decrypts, but an age key was added:\n%s", yml)
+	if strings.Contains(yml, "deploy:") || strings.Contains(yml, "recipients:") {
+		t.Errorf("trellis.yml:\n%s", yml)
 	}
 	if got := readFile(t, filepath.Join(tdir, "keys", "scott-w.pub")); got != pub+"\n" {
 		t.Errorf("key file = %q", got)
@@ -245,8 +246,8 @@ func TestNewWithAnAgentKey(t *testing.T) {
 		t.Errorf("%+v", res)
 	}
 	tdir := filepath.Join(e.dir, "example.com", "trellis")
-	if yml := readFile(t, filepath.Join(tdir, "trellis.yml")); !strings.Contains(yml, "recipients: ["+res.AgeKey+"]") {
-		t.Errorf("trellis.yml:\n%s", yml)
+	if got := readFile(t, filepath.Join(tdir, "keys", "scott-w.pub")); got != agentKey+"\n"+res.AgeKey+"\n" {
+		t.Errorf("key file = %q", got)
 	}
 	// The age key decrypts staging and production.
 	e.dir = tdir
@@ -277,12 +278,12 @@ func TestNewAsks(t *testing.T) {
 		"The site's domain: ", "1) ssh-ed25519", "file key (~/.ssh/id_ed25519)", "2) ssh-ed25519", "agent key (SSH agent), decrypts with a personal age key",
 		"PHP version [8.4]: ", "production   www.example.co.uk", "development  example.test")
 	yml := readFile(t, filepath.Join(e.dir, "mysite", "trellis", "trellis.yml"))
-	for _, want := range []string{"  example.co.uk:\n", `version: "8.3"`, "recipients: [age1"} {
+	for _, want := range []string{"  example.co.uk:\n", `version: "8.3"`, "admins: [file:keys/scott-w.pub]"} {
 		if !strings.Contains(yml, want) {
 			t.Errorf("trellis.yml lacks %q:\n%s", want, yml)
 		}
 	}
-	if got := readFile(t, filepath.Join(e.dir, "mysite", "trellis", "keys", "scott-w.pub")); got != other+"\n" {
+	if got := readFile(t, filepath.Join(e.dir, "mysite", "trellis", "keys", "scott-w.pub")); !strings.HasPrefix(got, other+"\nage1") {
 		t.Errorf("key = %q", got)
 	}
 }
@@ -340,7 +341,7 @@ func TestInit(t *testing.T) {
 	e.run("init", "--yes", "--key", "github:scott").want(t, 0,
 		"Added Trellis to example.com, in its trellis/ directory.", "staging      staging.example.com", "Next: trellis up")
 	yml := readFile(t, filepath.Join(site, "trellis", "trellis.yml"))
-	for _, want := range []string{"branch: develop", "repo: https://github.com/example/example.com.git", "admins: [github:scott]"} {
+	for _, want := range []string{"branch: develop", "repo: https://github.com/example/example.com.git", "admins: [file:keys/scott.pub]"} {
 		if !strings.Contains(yml, want) {
 			t.Errorf("trellis.yml lacks %q:\n%s", want, yml)
 		}
@@ -348,11 +349,8 @@ func TestInit(t *testing.T) {
 	if strings.Contains(yml, "ghp_secret") {
 		t.Error("trellis.yml has the remote's credentials")
 	}
-	if l := readFile(t, filepath.Join(site, "trellis", "trellis.lock")); !strings.Contains(l, "github:scott") {
-		t.Errorf("trellis.lock doesn't pin github:scott:\n%s", l)
-	}
-	if _, err := os.Stat(filepath.Join(site, "trellis", "keys")); !os.IsNotExist(err) {
-		t.Error("wrote a key file for a github: key")
+	if got := readFile(t, filepath.Join(site, "trellis", "keys", "scott.pub")); !strings.HasPrefix(got, access.Blob(key)+" github:scott\nage1") {
+		t.Errorf("key file = %q", got)
 	}
 
 	// Again, from anywhere in the site.

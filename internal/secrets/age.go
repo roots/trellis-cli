@@ -96,7 +96,7 @@ func Decrypt(ciphertext []byte, keys Keys) ([]byte, error) {
 	r, err := age.Decrypt(armor.NewReader(bytes.NewReader(bytes.TrimSpace(ciphertext))), ids...)
 	var noMatch *age.NoIdentityMatchError
 	if errors.As(err, &noMatch) {
-		return nil, fmt.Errorf("none of your keys (%s) can decrypt this file; someone with access must add your key to access.admins or access.recipients and run `trellis secrets rekey`", strings.Join(tried, ", "))
+		return nil, fmt.Errorf("none of your keys (%s) can decrypt this file; someone who can must add one: `trellis access add <your key>`", strings.Join(tried, ", "))
 	}
 	if err != nil {
 		return nil, err
@@ -104,35 +104,37 @@ func Decrypt(ciphertext []byte, keys Keys) ([]byte, error) {
 	return io.ReadAll(r)
 }
 
-// ParseRecipients parses public keys: age keys (age1…) and SSH keys
-// (ssh-ed25519, ssh-rsa). Other SSH key types (ECDSA, security keys) can't
-// be age recipients; they are returned in skipped. Duplicates are dropped.
-func ParseRecipients(keys []string) (rs []age.Recipient, skipped []string, err error) {
-	seen := map[string]bool{}
-	for _, k := range keys {
-		k = strings.TrimSpace(k)
-		if k == "" || strings.HasPrefix(k, "#") || seen[k] {
-			continue
+// CanDecrypt reports whether a public key's owner can decrypt with it: an
+// age key (age1…), or an ed25519 or RSA SSH key. Other SSH keys (ECDSA,
+// security keys) can't be age recipients.
+func CanDecrypt(key string) bool {
+	for _, prefix := range []string{"age1", "ssh-ed25519 ", "ssh-rsa "} {
+		if strings.HasPrefix(key, prefix) {
+			return true
 		}
-		seen[k] = true
-		var r []age.Recipient
-		switch {
-		case strings.HasPrefix(k, "age1"):
-			r, err = age.ParseRecipients(strings.NewReader(k))
-		case strings.HasPrefix(k, "ssh-ed25519 "), strings.HasPrefix(k, "ssh-rsa "):
-			var one age.Recipient
-			one, err = agessh.ParseRecipient(k)
-			r = []age.Recipient{one}
-		default:
-			skipped = append(skipped, keyLabel(k))
-			continue
-		}
-		if err != nil {
-			return nil, nil, fmt.Errorf("recipient %s: %w", keyLabel(k), err)
-		}
-		rs = append(rs, r...)
 	}
-	return rs, skipped, nil
+	return false
+}
+
+// ParseRecipients parses public keys that CanDecrypt.
+func ParseRecipients(keys []string) ([]age.Recipient, error) {
+	var rs []age.Recipient
+	for _, k := range keys {
+		if strings.HasPrefix(k, "age1") {
+			r, err := age.ParseRecipients(strings.NewReader(k))
+			if err != nil {
+				return nil, fmt.Errorf("recipient %s: %w", keyLabel(k), err)
+			}
+			rs = append(rs, r...)
+			continue
+		}
+		r, err := agessh.ParseRecipient(k)
+		if err != nil {
+			return nil, fmt.Errorf("recipient %s: %w", keyLabel(k), err)
+		}
+		rs = append(rs, r)
+	}
+	return rs, nil
 }
 
 // keyLabel shortens a public key for messages: its type and comment.

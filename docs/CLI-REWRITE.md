@@ -37,7 +37,9 @@ request per site are checked from your machine; requests go to the server
 itself, so a site can be checked before DNS points at it. Generations
 record when they were applied. About 0.15s against a VM.
 
-Pulled forward from phase 3: `new` and `init`, with SSH key detection.
+Phase 3 is built: `access list`, `add` and `remove`, the YAML editor they
+use (`internal/yamledit`), and generated secrets the first time a site
+needs them. `new` and `init`, with SSH key detection, were pulled forward.
 `trellis new example.com && cd example.com && trellis up` works from
 nothing. Environments may now be declared before their servers exist
 (`host:` is optional; commands that need the server say it's missing).
@@ -308,12 +310,16 @@ shows it for every environment.
 
 ### Phase 3: Project lifecycle (medium)
 
-- `yamledit`.
+- **Built:** `yamledit` splices text where yaml.v3 says a value is, so
+  comments, blank lines and quotes stay as they were (re-encoding yaml.v3's
+  nodes loses blank lines and reformats). Every edit is parsed again and
+  compared with the change asked for; what it can't edit correctly (an
+  alias, say) is an error to edit by hand.
 - **Built early:** `new` downloads Bedrock's latest GitHub release
   (`internal/github`), runs `git init` (unless it's inside a repository
   already) and writes `trellis/`:
   - `trellis.yml` with development, staging and production (no hosts yet);
-  - your SSH key in `keys/<you>.pub`;
+  - your SSH key (or your GitHub keys) in `keys/<you>.pub`;
   - `trellis.lock` (Composer and wp-cli pinned);
   - every environment's generated secrets.
 
@@ -323,11 +329,27 @@ shows it for every environment.
 - **Built early:** SSH key detection (`ssh -G`, `ssh-add -L`, including an
   `IdentityAgent` such as 1Password's). A key only in an agent can't
   decrypt secrets, so `new` and `init` also encrypt to your personal age
-  key, creating it the first time.
-- `access add`, `access remove` and `access list` re-encrypt the secrets.
-  `github:<user>` keys are fetched once and saved under `keys/`, so
-  compiling stays offline.
-- Generated secrets are created the first time they're needed.
+  key, creating it the first time; it goes in your key file.
+- **Built:** `access add`, `access remove` and `access list`.
+  - A person is a key file, `keys/<name>.pub`: their SSH keys, and any age
+    key they decrypt with (it's left out of `authorized_keys`).
+    `github:<user>` keys are fetched into it, marked with a comment; adding
+    them again fetches them again and drops the ones that are gone.
+  - Roles are admin, deploy and secrets, everywhere or in the environments
+    named. Admins can always deploy: `access.deploy` only adds to them, so
+    adding an admin or a CI key is one line in one list.
+  - Another key for someone never widens where they have access.
+  - Secrets are decrypted before anything is written, and only environments
+    whose recipients change are re-encrypted. It asks only when you'd lose
+    access to secrets yourself.
+  - `trellis.yml` still accepts `github:<user>`, pinned in `trellis.lock`,
+    though nothing writes it any more.
+- **Built:** generated secrets. Compiling makes up the ones a site lacks, so
+  plan, check and status work; `apply` and `up` keep them in the secrets
+  file before the server gets them. Apply refuses in CI (the checkout goes
+  away) and when a server has been applied but its secrets file isn't
+  there: new ones would replace database passwords.
+- Environments are listed in `trellis.yml`'s order.
 
 *Done when* `trellis new` followed by `trellis up` works from nothing, and
 adding a teammate is one command.

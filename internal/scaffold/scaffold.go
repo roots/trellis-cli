@@ -60,12 +60,8 @@ type Spec struct {
 	// code lives, for people cloning it.
 	Branch, Repo string
 	PHP          string
-	// Admin is the access reference for admins and deploys: file:<path>
-	// or github:<user>.
+	// Admin is the admin's reference in access: file:<path>.
 	Admin string
-	// Recipient is an age public key for access.recipients, for when the
-	// admin's SSH key can't decrypt secrets; RecipientNote says whose.
-	Recipient, RecipientNote string
 }
 
 var trellisYML = template.Must(template.New("trellis.yml").Funcs(template.FuncMap{"q": quote}).Parse(
@@ -79,15 +75,10 @@ server:
   php:
     version: {{q .PHP}}
 
-# Admins log in to servers as root and can decrypt secrets/; deploy keys
-# log in as web. Each is github:<user>, file:<path> or a public key.
+# Admins log in to servers as root, deploy, and can decrypt secrets/. Add
+# people with trellis access add.
 access:
   admins: [{{q .Admin}}]
-  deploy: [{{q .Admin}}]
-{{- if .Recipient}}
-  # {{.RecipientNote}}
-  recipients: [{{q .Recipient}}]
-{{- end}}
 
 sites:
   {{q .Domains.Site}}:

@@ -4,14 +4,14 @@
       "additionalProperties": false,
       "properties": {
         "admins": {
-          "description": "Admins log in as admin (passwordless sudo) or root, and can decrypt secrets. github:\u003cuser\u003e, file:\u003cpath\u003e or a public key.",
+          "description": "Admins log in as admin (passwordless sudo) or root, can deploy, and can decrypt secrets. github:\u003cuser\u003e, file:\u003cpath\u003e or a public key.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "deploy": {
-          "description": "Keys that can log in as the web user (default: admins).",
+          "description": "More keys that can deploy (log in as the web user), e.g. CI's. Admins always can.",
           "items": {
             "type": "string"
           },

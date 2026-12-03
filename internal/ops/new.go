@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/roots/trellis-cli/v2/internal/access"
 	"github.com/roots/trellis-cli/v2/internal/app"
 	"github.com/roots/trellis-cli/v2/internal/config"
 	"github.com/roots/trellis-cli/v2/internal/lock"
@@ -48,7 +49,7 @@ type NewResult struct {
 	Repo   string `json:"repo,omitempty"`
 	// Domains are the site's domain in each environment.
 	Domains map[string]string `json:"domains"`
-	// Admin is access.admins (and access.deploy).
+	// Admin is access.admins.
 	Admin string `json:"admin"`
 	// AgeKey is your personal age key's public key when your SSH key can't
 	// decrypt secrets, so they're encrypted to it too; AgeKeyCreated says
@@ -126,7 +127,7 @@ func FindKeys(ctx context.Context, f *app.Factory) []KeyChoice {
 	can := decrypting(home)
 	var keys []KeyChoice
 	for _, k := range sshkey.Find(ctx, f.Exec, home) {
-		keys = append(keys, KeyChoice{k, can[sshkey.Blob(k.Line)]})
+		keys = append(keys, KeyChoice{k, can[access.Blob(k.Line)]})
 	}
 	rank := func(k KeyChoice) int {
 		switch {
@@ -154,7 +155,7 @@ func decrypting(home string) map[string]bool {
 			continue
 		}
 		if k, err := sshkey.Parse(strings.TrimSpace(string(b))); err == nil {
-			can[sshkey.Blob(k.Line)] = true
+			can[access.Blob(k.Line)] = true
 		}
 	}
 	return can
@@ -162,20 +163,21 @@ func decrypting(home string) map[string]bool {
 
 var githubUserRe = regexp.MustCompile(`^github:[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`)
 
-// ResolveKey reads --key: github:<user>, a public key, or a file with one
-// (a private key's path finds its .pub).
-func ResolveKey(arg string) (string, error) {
-	arg = strings.TrimSpace(arg)
-	if strings.HasPrefix(arg, "github:") {
-		if !githubUserRe.MatchString(arg) {
-			return "", app.Errorf("--key %s: not a GitHub username", arg)
+// ResolveKey reads a key someone gave (--key, or access add's): github:<user>,
+// a public SSH key, or a file with one (a private key's path finds its .pub).
+// Errors name it with prefix.
+func ResolveKey(prefix, key string) (string, error) {
+	key = strings.TrimSpace(key)
+	if strings.HasPrefix(key, "github:") {
+		if !githubUserRe.MatchString(key) {
+			return "", app.Errorf("%s%s: not a GitHub username", prefix, key)
 		}
-		return arg, nil
+		return key, nil
 	}
-	if k, err := sshkey.Parse(arg); err == nil {
+	if k, err := sshkey.Parse(key); err == nil {
 		return k.Line, nil
 	}
-	path := arg
+	path := key
 	if rest, ok := strings.CutPrefix(path, "~/"); ok {
 		home, _ := os.UserHomeDir()
 		path = filepath.Join(home, rest)
@@ -185,12 +187,12 @@ func ResolveKey(arg string) (string, error) {
 		b, err = os.ReadFile(path + ".pub")
 	}
 	if err != nil {
-		return "", app.Errorf("--key %s: %v", arg, err).WithHint("pass a public key file, a public key, or github:<user>")
+		return "", app.Errorf("%s%s: %v", prefix, key, err).WithHint("give a public key file, a public key, or github:<user>")
 	}
 	line, _, _ := strings.Cut(strings.TrimSpace(string(b)), "\n")
 	k, err := sshkey.Parse(line)
 	if err != nil {
-		return "", app.Errorf("--key %s: %v", arg, err)
+		return "", app.Errorf("%s%s: %v", prefix, key, err)
 	}
 	return k.Line, nil
 }
@@ -252,22 +254,51 @@ func Init(ctx context.Context, f *app.Factory, dir string, o ProjectOptions, ste
 
 type pinned struct {
 	lock *lock.Lock
+	keys []string // o.Key's
 	err  error
 }
 
-// pin resolves a new trellis.lock in the background: Composer, wp-cli and
-// a github: key.
+// pin resolves a new trellis.lock in the background (Composer and wp-cli)
+// and fetches a github: key.
 func pin(ctx context.Context, f *app.Factory, key string) <-chan pinned {
 	c := make(chan pinned, 1)
 	go func() {
-		var refs []string
+		keys := []string{key}
 		if strings.HasPrefix(key, "github:") {
-			refs = append(refs, key)
+			var err error
+			if keys, err = githubKeys(ctx, f, key); err != nil {
+				c <- pinned{err: err}
+				return
+			}
 		}
-		l, err := lock.Update(ctx, lock.New(), refs, f.KeyFetcher, lock.UpdateOptions{Tools: f.Tools})
-		c <- pinned{l, err}
+		l, err := lock.Update(ctx, lock.New(), nil, f.KeyFetcher, lock.UpdateOptions{Tools: f.Tools})
+		if err != nil {
+			err = fmt.Errorf("trellis.lock: %w", err)
+		}
+		c <- pinned{l, keys, err}
 	}()
 	return c
+}
+
+// githubKeys fetches github:<user>'s public SSH keys.
+func githubKeys(ctx context.Context, f *app.Factory, ref string) ([]string, error) {
+	user := strings.TrimPrefix(ref, "github:")
+	lines, err := f.KeyFetcher.GitHubKeys(ctx, user)
+	if err != nil {
+		return nil, app.Errorf("%s: %v", ref, err)
+	}
+	var keys []string
+	for _, l := range lines {
+		k, err := sshkey.Parse(l)
+		if err != nil {
+			return nil, app.Errorf("%s: %v", ref, err)
+		}
+		keys = append(keys, k.Line)
+	}
+	if len(keys) == 0 {
+		return nil, app.Errorf("%s has no public SSH keys on GitHub", ref).WithHint("they'd be at https://github.com/%s.keys", user)
+	}
+	return keys, nil
 }
 
 // addTrellis writes the site's trellis/: trellis.yml, your key, the lock
@@ -283,7 +314,7 @@ func addTrellis(f *app.Factory, dir string, o ProjectOptions, res *NewResult, lo
 	}
 	p := <-locked
 	if p.err != nil {
-		return fmt.Errorf("trellis.lock: %w", p.err)
+		return p.err
 	}
 
 	tdir := filepath.Join(dir, config.Dir)
@@ -304,17 +335,14 @@ func addTrellis(f *app.Factory, dir string, o ProjectOptions, res *NewResult, lo
 		return os.WriteFile(path, b, mode)
 	}
 
-	// You're the admin and deployer, with your SSH key (a key file, so
-	// teammates' trellis can read it offline) or your GitHub keys.
-	res.Admin = o.Key
-	keys := p.lock.SSHKeys[o.Key]
-	if !strings.HasPrefix(o.Key, "github:") {
-		name := "keys/" + userName(f) + ".pub"
-		if err := write(name, []byte(o.Key+"\n"), 0o644); err != nil {
-			return err
-		}
-		res.Admin, keys = "file:"+name, []string{o.Key}
+	// You're the admin, with your SSH key or your GitHub keys, in a key
+	// file: compiling, here and for teammates, is offline.
+	name, source := userName(f), ""
+	if user, ok := strings.CutPrefix(o.Key, "github:"); ok {
+		name, source = strings.ToLower(user), strings.ToLower(o.Key)
 	}
+	keys := p.keys
+	res.Admin = access.FileRef(name)
 	spec := scaffold.Spec{Domains: o.Domains, Branch: res.Branch, Repo: res.Repo, PHP: o.PHP, Admin: res.Admin}
 
 	// Secrets are encrypted to admins' SSH keys, but only a key with its
@@ -322,13 +350,16 @@ func addTrellis(f *app.Factory, dir string, o ProjectOptions, res *NewResult, lo
 	// your personal age key decrypts them.
 	home, _ := os.UserHomeDir()
 	can := decrypting(home)
-	if !slices.ContainsFunc(keys, func(k string) bool { return can[sshkey.Blob(k)] }) {
+	if !slices.ContainsFunc(keys, func(k string) bool { return can[access.Blob(k)] }) {
 		res.AgeKey, res.AgeKeyCreated, err = secrets.PersonalKey(app.ConfigDir())
 		if err != nil {
 			return fmt.Errorf("your personal age key: %w", err)
 		}
-		spec.Recipient = res.AgeKey
-		spec.RecipientNote = userName(f) + "'s personal age key (" + tilde(secrets.PersonalKeyFile(app.ConfigDir()), home) + "), to decrypt secrets"
+		keys = append(slices.Clone(keys), res.AgeKey)
+	}
+	file, _, _ := access.AddKeys(nil, source, keys)
+	if err := write(access.FilePath(name), file, 0o644); err != nil {
+		return err
 	}
 
 	if err := write(config.FileName, scaffold.TrellisYML(spec), 0o644); err != nil {
@@ -364,10 +395,7 @@ func addTrellis(f *app.Factory, dir string, o ProjectOptions, res *NewResult, lo
 		}
 		path, warnings, err := proj.SaveSecrets(env, b)
 		for _, w := range warnings {
-			// A key age can't encrypt to (ECDSA) is why the age key is there.
-			if res.AgeKey == "" || !strings.Contains(w, "can't decrypt secrets") {
-				f.Warn("%s", w)
-			}
+			f.Warn("%s", w)
 		}
 		if err != nil {
 			return fmt.Errorf("%s secrets: %w", env, err)
@@ -425,14 +453,6 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
-}
-
-// tilde shortens a path in home to ~/….
-func tilde(path, home string) string {
-	if rest, ok := strings.CutPrefix(path, home+string(filepath.Separator)); ok && home != "" {
-		return "~/" + filepath.ToSlash(rest)
-	}
-	return path
 }
 
 func isDir(p string) bool { fi, err := os.Stat(p); return err == nil && fi.IsDir() }

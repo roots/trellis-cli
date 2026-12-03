@@ -1,0 +1,8 @@
+Usage: trellis access list [options]
+
+Lists who trellis.yml gives access, in which environments, and their public
+keys. Servers have them since the last trellis apply.
+
+Examples
+  trellis access list
+  trellis access list --json

@@ -1,0 +1,12 @@
+Usage: trellis access remove <who> [env]... [options]
+
+Removes someone's access to the environments you name (every one, unless
+you name some) and re-encrypts the secrets they could read. <who> is their
+name (as in trellis access list), or one key: an SSH or age public key.
+
+It stops them reading secrets from now on, not ones they've seen: change
+those. Their keys work on servers until the next trellis apply.
+
+Examples
+  trellis access remove alice
+  trellis access remove bob production

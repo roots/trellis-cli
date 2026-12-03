@@ -1,0 +1,16 @@
+Usage: trellis access <command> [options]
+
+Who can reach the project's servers and secrets is access: in trellis.yml.
+Each person has a file with their public keys, keys/<name>.pub, and a role:
+
+  admin    logs in as root, deploys, and decrypts secrets
+  deploy   deploys (CI, or a contractor)
+  secrets  decrypts secrets, without any server access
+
+Adding and removing people re-encrypts each environment's secrets to those
+who should read them. Servers change with the next trellis apply.
+
+Commands
+  access list                  List who has access, where, and their keys
+  access add <who> [env]...    Add someone, or another key of theirs
+  access remove <who> [env]... Remove someone, or one of their keys

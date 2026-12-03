@@ -28,6 +28,7 @@ const DefaultSource = ".."
 type Config struct {
 	File File
 	doc  map[string]any
+	envs []string // environments' names, as trellis.yml orders them
 }
 
 // ErrNotFound is Find's error when there's no trellis.yml.
@@ -82,13 +83,30 @@ func Parse(b []byte) (*Config, error) {
 	if err := yaml.Unmarshal(b, &doc); err != nil {
 		return nil, err
 	}
-	return &Config{File: f, doc: doc}, nil
+	var order struct {
+		Environments yaml.Node `yaml:"environments"`
+	}
+	if err := yaml.Unmarshal(b, &order); err != nil {
+		return nil, err
+	}
+	c := &Config{File: f, doc: doc}
+	for i := 0; i+1 < len(order.Environments.Content); i += 2 {
+		if name := order.Environments.Content[i].Value; has(f.Environments, name) {
+			c.envs = append(c.envs, name)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(f.Environments)) { // from a YAML alias or merge
+		if !slices.Contains(c.envs, name) {
+			c.envs = append(c.envs, name)
+		}
+	}
+	return c, nil
 }
 
-// EnvironmentNames returns the defined environments, sorted.
-func (c *Config) EnvironmentNames() []string {
-	return slices.Sorted(maps.Keys(c.File.Environments))
-}
+func has[V any](m map[string]V, k string) bool { _, ok := m[k]; return ok }
+
+// EnvironmentNames returns the environments, in trellis.yml's order.
+func (c *Config) EnvironmentNames() []string { return slices.Clone(c.envs) }
 
 // Resolve merges, defaults and validates environment env.
 func (c *Config) Resolve(env string) (*Environment, error) {

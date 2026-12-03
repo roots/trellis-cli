@@ -17,6 +17,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -258,14 +259,27 @@ func (c Command) CommandName() string {
 // Access lists SSH key references: "github:<user>", "file:<path>" or a
 // literal public key.
 type Access struct {
-	// Admins log in as admin (passwordless sudo) or root, and can decrypt
-	// the environment's secrets (their ed25519/RSA SSH keys are the age
-	// recipients).
+	// Admins log in as admin (passwordless sudo) or root, can deploy, and
+	// can decrypt the environment's secrets (their ed25519/RSA SSH keys and
+	// age keys are the age recipients).
 	Admins []string `yaml:"admins,omitempty"`
+	// Deploy are more keys that can deploy (log in as web), e.g. CI's.
 	Deploy []string `yaml:"deploy,omitempty"`
 	// Recipients are extra age public keys (age1…) or key references that
-	// can decrypt secrets without server access, e.g. CI.
+	// can decrypt secrets without server access.
 	Recipients []string `yaml:"recipients,omitempty"`
+}
+
+// Deployers are who can log in as web: admins, who could anyway (they're
+// root), and access.deploy.
+func (a Access) Deployers() []string {
+	out := slices.Clone(a.Admins)
+	for _, ref := range a.Deploy {
+		if !slices.Contains(out, ref) {
+			out = append(out, ref)
+		}
+	}
+	return out
 }
 
 // ServerName names the environment's server in output: its host, or the

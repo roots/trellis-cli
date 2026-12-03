@@ -129,8 +129,8 @@ func slicesContainEmpty(path []string) bool {
 
 // Ensure adds the generated secrets that are missing and returns their
 // paths. Existing values are never replaced.
-func (d *Doc) Ensure(gen []Generated) ([]string, error) {
-	var added []string
+func (d *Doc) Ensure(gen []Generated) ([][]string, error) {
+	var added [][]string
 	for _, g := range gen {
 		if _, ok := d.Get(g.Path...); ok {
 			continue
@@ -142,7 +142,7 @@ func (d *Doc) Ensure(gen []Generated) ([]string, error) {
 		if _, err := d.Set(g.Path, v, false); err != nil {
 			return nil, err
 		}
-		added = append(added, strings.Join(g.Path, "/"))
+		added = append(added, g.Path)
 	}
 	return added, nil
 }

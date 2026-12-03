@@ -42,8 +42,7 @@ func TestTrellisYML(t *testing.T) {
 	d, _ := DomainsFor("example.com")
 	for name, s := range map[string]Spec{
 		"file-key": {Domains: d, Branch: "main", PHP: "8.4", Admin: "file:keys/scott.pub"},
-		"age-key": {Domains: d, Branch: "feature/a: b", Repo: "git@github.com:example/example.com.git", PHP: "8.3",
-			Admin: "github:scott", Recipient: "age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq", RecipientNote: "scott's Trellis age key"},
+		"repo":     {Domains: d, Branch: "feature/a: b", Repo: "git@github.com:example/example.com.git", PHP: "8.3", Admin: "file:keys/scott.pub"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := TrellisYML(s)
@@ -73,7 +72,7 @@ func TestTrellisYML(t *testing.T) {
 				if site.Name != "example.com" || site.Domain != d.ForEnv(env) || site.Branch != s.Branch || e.Server.PHP.Version != s.PHP {
 					t.Errorf("%s: %+v", env, site)
 				}
-				if e.Access.Admins[0] != s.Admin || (s.Recipient != "") != (len(e.Access.Recipients) == 1) {
+				if e.Access.Admins[0] != s.Admin {
 					t.Errorf("%s: access = %+v", env, e.Access)
 				}
 			}

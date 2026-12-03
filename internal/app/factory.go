@@ -251,7 +251,7 @@ const (
 	// Admin provisions: root (or the environment's user) with an
 	// access.admins key.
 	Admin Role = iota
-	// Deployer deploys and rolls back: web with an access.deploy key, and
+	// Deployer deploys and rolls back: web, as admins and access.deploy can, and
 	// reads no secrets.
 	Deployer
 )

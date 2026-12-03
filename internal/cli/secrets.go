@@ -63,7 +63,7 @@ func warnAll(f *app.Factory, warnings []string) {
 
 func secretsInit(f *app.Factory) *cobra.Command {
 	return secretsCmd(f, "init <env>", "Generate the secrets sites need (database passwords, WordPress salts)",
-		"Adds the generated secrets that are missing for every site. Existing values are never replaced.", 1,
+		"Adds the generated secrets that are missing for every site, as trellis apply\nand up do the first time a site needs them. Existing values are never replaced.", 1,
 		func(p *project.Project, args []string) error {
 			env := args[0]
 			e, err := p.Config.Resolve(env)
@@ -274,10 +274,11 @@ func secretsShow(f *app.Factory) *cobra.Command {
 func secretsRekey(f *app.Factory) *cobra.Command {
 	return secretsCmd(f, "rekey <env>", "Re-encrypt secrets to the current admins and recipients",
 		`Re-encrypts the environment's secrets to its current access.admins and
-access.recipients: run it after changing either (and after `+"`trellis lock`"+`
-when GitHub keys changed). It also encrypts a plaintext secrets file.
+access.recipients: run it after changing those, or a key file, by hand
+(trellis access add and remove do it for you). It also encrypts a plaintext
+secrets file.
 
-Removing someone only stops them decrypting future versions: rotate any
+Removing someone only stops them decrypting future versions: change any
 secret they could read.`, 1,
 		func(p *project.Project, args []string) error {
 			env := args[0]
@@ -308,8 +309,9 @@ func secretsKeygen(f *app.Factory) *cobra.Command {
 		Short: "Create a personal age key for secrets",
 		Long: `Creates ~/.config/trellis/age-key.txt and prints its public key. You only
 need one if your SSH key can't decrypt (it's ECDSA, a security key, or only
-in an SSH agent like 1Password's): add the public key to access.recipients.
-For CI, put the key file's contents in $TRELLIS_AGE_KEY.`,
+in an SSH agent like 1Password's): someone who can decrypt the secrets adds
+it with trellis access add. For CI, put the key file's contents in
+$TRELLIS_AGE_KEY.`,
 		Args: needEnv(0, 0),
 		RunE: func(*cobra.Command, []string) error {
 			path := secrets.PersonalKeyFile(app.ConfigDir())
@@ -319,9 +321,10 @@ For CI, put the key file's contents in $TRELLIS_AGE_KEY.`,
 			}
 			if !created {
 				result(f, "%s already exists. Public key:\n\n  %s", path, pub)
-				return nil
+			} else {
+				result(f, "Created %s. Public key:\n\n  %s", path, pub)
 			}
-			result(f, "Created %s. Public key:\n\n  %s\n\nAdd it to access.recipients in trellis.yml, then have an admin run\n`trellis secrets rekey <env>`.", path, pub)
+			result(f, "\nSomeone who can decrypt the project's secrets adds it with:\n  trellis access add %s --name <your name>", pub)
 			return nil
 		},
 	}

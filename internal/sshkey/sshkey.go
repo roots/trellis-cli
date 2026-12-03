@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/roots/trellis-cli/v2/internal/access"
 )
 
 // Key is a public SSH key.
@@ -43,15 +45,6 @@ func Parse(line string) (Key, error) {
 	return k, nil
 }
 
-// Blob is the key without its comment, to compare keys by.
-func Blob(line string) string {
-	f := strings.Fields(line)
-	if len(f) < 2 {
-		return line
-	}
-	return f[0] + " " + f[1]
-}
-
 // Exec runs a local process (remote.OSExec, or a fake in tests).
 type Exec interface {
 	Run(ctx context.Context, argv []string, stdin io.Reader, stdout, stderr io.Writer) error
@@ -70,7 +63,7 @@ func Find(ctx context.Context, x Exec, home string) []Key {
 	var keys []Key
 	add := func(k Key) {
 		for i := range keys {
-			if Blob(keys[i].Line) == Blob(k.Line) {
+			if access.Blob(keys[i].Line) == access.Blob(k.Line) {
 				keys[i].Agent = keys[i].Agent || k.Agent
 				return
 			}

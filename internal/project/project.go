@@ -7,6 +7,7 @@ package project
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,6 +31,9 @@ type Project struct {
 	// DevCerts returns development sites' certificates from this
 	// machine's development CA (nil when there's no CA).
 	DevCerts func(e *config.Environment) (map[string]compile.Cert, error)
+
+	// files are read instead of the directory's (With).
+	files map[string][]byte
 }
 
 // Open finds trellis.yml from dir upwards and loads it with its lockfile.
@@ -48,6 +52,45 @@ func Open(dir string) (*Project, error) {
 		return nil, err
 	}
 	return &Project{Root: root, Config: cfg, Lock: l}, nil
+}
+
+// With is the project as it would be with trellis.yml and some of its
+// files replaced (nil: removed). Nothing is written.
+func (p *Project) With(yml []byte, files map[string][]byte) (*Project, error) {
+	cfg, err := config.Parse(yml)
+	if err != nil {
+		return nil, err
+	}
+	q := *p
+	q.Config, q.files = cfg, files
+	return &q, nil
+}
+
+// FS is the project's directory.
+func (p *Project) FS() fs.FS { return overlay{os.DirFS(p.Root), p.files} }
+
+// overlay is a directory with some of its files replaced.
+type overlay struct {
+	fs.FS
+	files map[string][]byte
+}
+
+func (o overlay) Open(name string) (fs.File, error) {
+	if _, ok := o.files[name]; ok {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: errors.ErrUnsupported}
+	}
+	return o.FS.Open(name)
+}
+
+func (o overlay) ReadFile(name string) ([]byte, error) {
+	b, ok := o.files[name]
+	switch {
+	case !ok:
+		return fs.ReadFile(o.FS, name)
+	case b == nil:
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	}
+	return b, nil
 }
 
 func (p *Project) LockPath() string { return filepath.Join(p.Root, lock.FileName) }
@@ -95,31 +138,69 @@ func (p *Project) LoadSecrets(env string, keys secrets.Keys) (*secrets.Doc, secr
 	return doc, f, nil
 }
 
-// Recipients are the public keys env's secrets are encrypted to: the
-// environment's admins plus access.recipients. Warnings name keys that
-// can't be age recipients (ECDSA, security keys).
-func (p *Project) Recipients(env string) ([]age.Recipient, []string, error) {
+// RecipientKeys are the public keys env's secrets are encrypted to: those
+// of the environment's admins and access.recipients that age can encrypt
+// to. cannot are the references with none (ECDSA, security keys).
+func (p *Project) RecipientKeys(env string) (keys, cannot []string, err error) {
 	e, err := p.Config.Resolve(env)
 	if err != nil {
 		return nil, nil, err
 	}
-	refs := append(slices.Clone(e.Access.Admins), e.Access.Recipients...)
-	keys, errs := access.ResolveKeys(refs, p.Lock, os.DirFS(p.Root))
-	if len(errs) > 0 {
-		return nil, nil, errors.Join(errs...)
+	for _, ref := range slices.Concat(e.Access.Admins, e.Access.Recipients) {
+		ks, errs := access.ResolveKeys([]string{ref}, p.Lock, p.FS())
+		if len(errs) > 0 {
+			return nil, nil, errors.Join(errs...)
+		}
+		ks = slices.DeleteFunc(ks, func(k string) bool { return !secrets.CanDecrypt(k) })
+		if len(ks) == 0 {
+			cannot = append(cannot, ref)
+		}
+		for _, k := range ks {
+			if !slices.ContainsFunc(keys, func(h string) bool { return access.Blob(h) == access.Blob(k) }) {
+				keys = append(keys, k)
+			}
+		}
 	}
-	rs, skipped, err := secrets.ParseRecipients(keys)
+	return keys, cannot, nil
+}
+
+// Recipients are RecipientKeys, to encrypt to. Warnings name admins who
+// can't decrypt with the keys they have.
+func (p *Project) Recipients(env string) ([]age.Recipient, []string, error) {
+	keys, cannot, err := p.RecipientKeys(env)
 	if err != nil {
 		return nil, nil, err
 	}
 	var warnings []string
-	for _, k := range skipped {
-		warnings = append(warnings, fmt.Sprintf("%s can't decrypt secrets (age supports ed25519 and RSA SSH keys); add an age key for them to access.recipients", k))
+	for _, ref := range cannot {
+		warnings = append(warnings, CannotDecrypt(ref))
+	}
+	rs, err := secrets.ParseRecipients(keys)
+	if err != nil {
+		return nil, warnings, err
 	}
 	if len(rs) == 0 {
-		return nil, warnings, fmt.Errorf("%s has no admins or recipients who could decrypt its secrets; add access.admins or access.recipients to trellis.yml", env)
+		return nil, warnings, fmt.Errorf("%s has no admins or recipients who could decrypt its secrets; add one with `trellis access add`", env)
 	}
 	return rs, warnings, nil
+}
+
+// CannotDecrypt says that a reference's keys can't decrypt secrets, and
+// what to do about it.
+func CannotDecrypt(ref string) string {
+	name := access.Name(ref)
+	return fmt.Sprintf("%s can't decrypt secrets: age needs an ed25519 or RSA SSH key, or an age key. Have them run `trellis secrets keygen`, then `trellis access add <the key it prints> --name %s`", name, name)
+}
+
+// AuthorizedKeys are the SSH keys that log in to e's server: as root and
+// admin, and as web (admins can always deploy).
+func (p *Project) AuthorizedKeys(e *config.Environment) (admins, web []string, err error) {
+	resolve := func(refs []string) []string {
+		ks, errs := access.ResolveKeys(refs, p.Lock, p.FS())
+		err = errors.Join(append(errs, err)...)
+		return access.SSH(ks)
+	}
+	return resolve(e.Access.Admins), resolve(e.Access.Deployers()), err
 }
 
 // SaveSecrets writes plaintext secrets for env. Development secrets stay
@@ -165,9 +246,56 @@ type Compiled struct {
 	// PlaintextSecrets is set when a non-development environment's secrets
 	// file is not encrypted.
 	PlaintextSecrets string
+	// Generated are secrets sites need that the secrets file doesn't have
+	// yet (a new site's). The manifest has them; SaveGenerated keeps them.
+	Generated []GeneratedSecret
+	// Secrets is the environment's secrets file.
+	Secrets secrets.File
+}
+
+// GeneratedSecret is a secret that was made up: its path and value.
+type GeneratedSecret struct {
+	Path  []string
+	Value string
+}
+
+// GeneratedFor are the sites c's generated secrets are for.
+func (c *Compiled) GeneratedFor() []string {
+	var sites []string
+	for _, g := range c.Generated {
+		if len(g.Path) > 1 && g.Path[0] == "sites" && !slices.Contains(sites, g.Path[1]) {
+			sites = append(sites, g.Path[1])
+		}
+	}
+	return sites
+}
+
+// SaveGenerated adds c's generated secrets to the environment's secrets
+// file, as SaveSecrets does. Servers mustn't get them before they're kept.
+func (p *Project) SaveGenerated(c *Compiled, keys secrets.Keys) (path string, warnings []string, err error) {
+	doc, _, err := p.LoadSecrets(c.Env.Name, keys)
+	if err != nil {
+		return "", nil, err
+	}
+	for _, g := range c.Generated {
+		added, err := doc.Set(g.Path, g.Value, false)
+		if err != nil {
+			return "", nil, err
+		}
+		if !added {
+			return "", nil, fmt.Errorf("%s's secrets changed in the meantime (%s is there now): run it again", c.Env.Name, strings.Join(g.Path, "/"))
+		}
+	}
+	b, err := doc.Marshal()
+	if err != nil {
+		return "", nil, err
+	}
+	return p.SaveSecrets(c.Env.Name, b)
 }
 
 // Compile resolves env and compiles it. keys decrypts the secrets file.
+// Secrets it should have and doesn't are made up for the manifest, and not
+// saved.
 func (p *Project) Compile(env, version string, keys secrets.Keys) (*Compiled, error) {
 	e, err := p.Config.Resolve(env)
 	if err != nil {
@@ -177,6 +305,15 @@ func (p *Project) Compile(env, version string, keys secrets.Keys) (*Compiled, er
 	if err != nil {
 		return nil, err
 	}
+	added, err := doc.Ensure(GeneratedSecrets(e))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", f.Path, err)
+	}
+	var generated []GeneratedSecret
+	for _, path := range added {
+		v, _ := doc.Get(path...)
+		generated = append(generated, GeneratedSecret{path, v})
+	}
 	sec, err := doc.Map()
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", f.Path, err)
@@ -185,7 +322,7 @@ func (p *Project) Compile(env, version string, keys secrets.Keys) (*Compiled, er
 		Env:          e,
 		Lock:         p.Lock,
 		Secrets:      sec,
-		Project:      os.DirFS(p.Root),
+		Project:      p.FS(),
 		Environments: p.Config.EnvironmentNames(),
 		Version:      version,
 	}
@@ -198,7 +335,7 @@ func (p *Project) Compile(env, version string, keys secrets.Keys) (*Compiled, er
 	if err != nil {
 		return nil, fmt.Errorf("compile %s:\n%w", env, err)
 	}
-	c := &Compiled{Env: e, Manifest: ms}
+	c := &Compiled{Env: e, Manifest: ms, Generated: generated, Secrets: f}
 	if f.Exists && !f.Encrypted && env != config.DevelopmentEnv {
 		c.PlaintextSecrets = f.Path
 	}

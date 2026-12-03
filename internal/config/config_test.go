@@ -608,3 +608,14 @@ func TestLogTag(t *testing.T) {
 		t.Errorf("long tags = %q, %q", ta, tb)
 	}
 }
+
+// Environments come in trellis.yml's order: staging before production.
+func TestEnvironmentNames(t *testing.T) {
+	c, err := Parse([]byte("version: 1\nenvironments:\n  development: {}\n  staging: &s { host: 1.2.3.4 }\n  production: *s\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(c.EnvironmentNames(), " "); got != "development staging production" {
+		t.Error(got)
+	}
+}

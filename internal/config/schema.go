@@ -74,8 +74,8 @@ var schemaDescriptions = map[string]string{
 	"Mail.password": "SMTP password (use secret:<path>).",
 	"Mail.from":     "From address for all mail sent by the server.",
 
-	"Access.admins":     "Admins log in as admin (passwordless sudo) or root, and can decrypt secrets. github:<user>, file:<path> or a public key.",
-	"Access.deploy":     "Keys that can log in as the web user (default: admins).",
+	"Access.admins":     "Admins log in as admin (passwordless sudo) or root, can deploy, and can decrypt secrets. github:<user>, file:<path> or a public key.",
+	"Access.deploy":     "More keys that can deploy (log in as the web user), e.g. CI's. Admins always can.",
 	"Access.recipients": "Extra age public keys (age1…) that can decrypt secrets, e.g. CI.",
 
 	"ExternalDatabase.host":  "Database server hostname.",

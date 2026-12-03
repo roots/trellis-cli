@@ -1,5 +1,5 @@
 # server 203.0.113.10 (web + db, ubuntu-24.04)
-# hash a96f841d59ff1bfe0157c100325c0cedfed7a727f0d16e9fdfef5321f669453b
+# hash cc616fb10f2aea0509b33417ef992460acf544099d84c68dc11ace330bbe4606
 # warning: composer latest-2.x is not pinned in trellis.lock (run `trellis lock`)
 # warning: shop.example.com: Let's Encrypt HTTP-01 can't issue wildcard certificates; subdomain sites need their own domains listed
 # warning: wp-cli 2.12.0 is not pinned in trellis.lock (run `trellis lock`)
@@ -945,6 +945,7 @@ file          /home/admin/.ssh/authorized_keys 0600 admin:admin
 file          /home/web/.ssh/authorized_keys 0600 web:www-data
     │ # Managed by Trellis.
     │ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleAdminKey admin@example
+    │ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAliceKey alice@example
 file          /root/.ssh/authorized_keys 0600 root:root
     │ # Managed by Trellis.
     │ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleAdminKey admin@example

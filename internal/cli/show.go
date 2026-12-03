@@ -24,6 +24,9 @@ Secrets are never shown.`,
 			if err != nil {
 				return err
 			}
+			if sites := c.GeneratedFor(); len(sites) > 0 {
+				f.Warn("there are no secrets for %s yet, so this has made-up ones: the next apply generates them", and(sites))
+			}
 			if f.JSON {
 				b, err := c.Manifest.Redacted().Marshal()
 				if err != nil {

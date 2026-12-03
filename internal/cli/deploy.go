@@ -28,8 +28,8 @@ func newDeploy(f *app.Factory) *cobra.Command {
 If anything fails before the switch, the site is unchanged. To undo a
 release: trellis rollback <env>.
 
-Deploys log in as web with an access.deploy key and read no secrets, so a
-deploy key is all CI needs.
+Deploys log in as web (as access.admins and access.deploy can) and read no
+secrets, so a deploy key is all CI needs.
 
 Arguments
   env    an environment in trellis.yml

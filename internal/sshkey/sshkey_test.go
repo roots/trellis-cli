@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/roots/trellis-cli/v2/internal/access"
 )
 
 func newKey(t *testing.T, comment string) string {
@@ -66,7 +68,7 @@ func TestFindMergesFilesAndAgent(t *testing.T) {
 	x := &fakeSSH{
 		config: "user me\nidentityfile ~/.ssh/id_rsa\nidentityfile ~/.ssh/id_ed25519\nidentityagent \"~/Library/Group Containers/agent.sock\"\n",
 		// The agent has the file's key too: it's listed once.
-		agent: Blob(mine) + " me@laptop\n" + other + "\n",
+		agent: access.Blob(mine) + " me@laptop\n" + other + "\n",
 	}
 	keys := Find(context.Background(), x, home)
 	if len(keys) != 2 {

@@ -4,6 +4,7 @@
 package ops
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/roots/trellis-cli/v2/internal/app"
@@ -52,6 +53,9 @@ func Check(f *app.Factory, envs []string, configOnly bool) (*CheckResult, error)
 			} else {
 				r.Compiled = true
 				r.Warnings = append(r.Warnings, c.Manifest.Warnings...)
+				if sites := c.GeneratedFor(); len(sites) > 0 {
+					r.Warnings = append(r.Warnings, fmt.Sprintf("no secrets for %s yet: the next apply generates them (or trellis secrets init %s)", strings.Join(sites, " and "), env))
+				}
 				if c.PlaintextSecrets != "" {
 					r.Warnings = append(r.Warnings, c.PlaintextSecrets+" is not encrypted")
 				}

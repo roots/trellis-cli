@@ -178,7 +178,7 @@ func askProject(ctx context.Context, f *app.Factory, name string, flags projectF
 // askKey picks your SSH key: --key, or one of the keys this machine has.
 func askKey(ctx context.Context, f *app.Factory, flag string) (string, error) {
 	if flag != "" {
-		return ops.ResolveKey(flag)
+		return ops.ResolveKey("--key ", flag)
 	}
 	keys := ops.FindKeys(ctx, f)
 	if len(keys) == 0 {

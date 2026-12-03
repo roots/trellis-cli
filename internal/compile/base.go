@@ -113,11 +113,7 @@ func (b *builder) users() {
 		m.NewFile("/root/.ssh/authorized_keys", admins, 0o600, "root", "root"),
 	)
 
-	deploy := b.env.Access.Deploy
-	if len(deploy) == 0 {
-		deploy = b.env.Access.Admins
-	}
-	b.Add(m.NewFile("/home/web/.ssh/authorized_keys", b.keys(deploy, "access.deploy"), 0o600, "web", "www-data"))
+	b.Add(m.NewFile("/home/web/.ssh/authorized_keys", b.keys(b.env.Access.Deployers(), "access"), 0o600, "web", "www-data"))
 }
 
 // sudoers writes who may use sudo. It comes after the stacks, which say
@@ -136,11 +132,16 @@ func (b *builder) sudoers() {
 // sharedName maps a writable release path to its directory under shared/.
 func sharedName(p string) string { return config.SharedName(p) }
 
-// keys resolves key references to authorized_keys content.
+// keys resolves key references to authorized_keys content: their SSH keys
+// (age keys only decrypt secrets).
 func (b *builder) keys(refs []string, where string) string {
 	keys, errs := access.ResolveKeys(refs, b.in.Lock, b.in.Project)
 	for _, err := range errs {
 		b.Errorf("%s: %v", where, err)
+	}
+	keys = access.SSH(keys)
+	if len(keys) == 0 && len(errs) == 0 && b.env.Name != config.DevelopmentEnv {
+		b.Errorf("%s has no SSH keys (you would be locked out)", where)
 	}
 	return "# Managed by Trellis.\n" + strings.Join(keys, "\n") + "\n"
 }

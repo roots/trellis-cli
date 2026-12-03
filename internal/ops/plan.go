@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/roots/trellis-cli/v2/internal/app"
+	"github.com/roots/trellis-cli/v2/internal/config"
 	"github.com/roots/trellis-cli/v2/internal/engine"
 	"github.com/roots/trellis-cli/v2/internal/project"
 	"github.com/roots/trellis-cli/v2/internal/remote"
@@ -14,12 +16,14 @@ import (
 
 // Target is an environment's server: compiled, connected and planned.
 type Target struct {
-	Environment string            `json:"environment"`
-	Server      string            `json:"server"`
-	Plan        *engine.Plan      `json:"plan"`
-	Compiled    *project.Compiled `json:"-"`
-	session     *remote.Session
-	server      *remote.Server
+	Environment string       `json:"environment"`
+	Server      string       `json:"server"`
+	Plan        *engine.Plan `json:"plan"`
+	// Generates are the sites that need secrets generated, which apply does.
+	Generates []string          `json:"generates,omitempty"`
+	Compiled  *project.Compiled `json:"-"`
+	session   *remote.Session
+	server    *remote.Server
 }
 
 // Changes counts the plan's changes.
@@ -35,7 +39,7 @@ func Plan(ctx context.Context, f *app.Factory, envs []string) ([]*Target, error)
 		if err != nil {
 			return nil, err
 		}
-		targets[i] = &Target{Environment: env, Compiled: c}
+		targets[i] = &Target{Environment: env, Compiled: c, Generates: c.GeneratedFor()}
 	}
 	errs := make([]error, len(targets))
 	var wg sync.WaitGroup
@@ -56,6 +60,22 @@ func Plan(ctx context.Context, f *app.Factory, envs []string) ([]*Target, error)
 	return targets, errors.Join(errs...)
 }
 
+// Blocked is why the plan mustn't be applied (nil: it can be).
+func (t *Target) Blocked(f *app.Factory) error {
+	if len(t.Generates) == 0 || t.Environment == config.DevelopmentEnv {
+		return nil
+	}
+	if !t.Compiled.Secrets.Exists && t.Plan.Generation > 1 {
+		return app.Errorf("%s has been applied before, but its secrets file (%s) isn't here: new secrets would replace its databases' passwords and its sites' salts", t.Environment, t.Compiled.Secrets.Path).
+			WithHint("get the file back (from git?), or run `trellis secrets init %s` if you mean to replace them", t.Environment)
+	}
+	if f.CI() { // a job's checkout goes away, and the secrets with it
+		return app.Errorf("%s has no secrets for %s yet, and CI can't keep new ones", t.Environment, strings.Join(t.Generates, " and ")).
+			WithHint("run `trellis secrets init %s` on your machine and commit its secrets file", t.Environment)
+	}
+	return nil
+}
+
 // Applied is one environment's apply.
 type Applied struct {
 	Environment string `json:"environment"`
@@ -67,16 +87,33 @@ type Applied struct {
 	Upgradable []string `json:"upgradable,omitempty"`
 }
 
+// ApplyProgress reports an apply's steps as they happen.
+type ApplyProgress struct {
+	Step  func(format string, args ...any)
+	Event func(*Target, engine.Event)
+}
+
 // Apply applies each target's approved plan, in order, stopping at the
 // first failure (staging before production). Targets without changes are
-// skipped.
-func Apply(ctx context.Context, targets []*Target, onEvent func(*Target, engine.Event)) ([]Applied, error) {
+// skipped. A new site's secrets are generated and kept in the environment's
+// secrets file first, so a server never has any the project doesn't.
+func Apply(ctx context.Context, f *app.Factory, targets []*Target, progress ApplyProgress) ([]Applied, error) {
+	for _, t := range targets {
+		if err := t.Blocked(f); err != nil {
+			return nil, err
+		}
+	}
 	var done []Applied
 	for _, t := range targets {
 		if t.Plan.Empty() {
 			continue
 		}
-		res, err := t.session.Apply(ctx, t.server, t.Compiled.Manifest, t.Plan.Hash(), func(e engine.Event) { onEvent(t, e) })
+		if len(t.Generates) > 0 {
+			if err := saveGenerated(f, t, progress); err != nil {
+				return done, fmt.Errorf("%s: %w", t.Environment, err)
+			}
+		}
+		res, err := t.session.Apply(ctx, t.server, t.Compiled.Manifest, t.Plan.Hash(), func(e engine.Event) { progress.Event(t, e) })
 		if err != nil {
 			return done, fmt.Errorf("%s: %w", t.Environment, err)
 		}
@@ -89,4 +126,20 @@ func Apply(ctx context.Context, targets []*Target, onEvent func(*Target, engine.
 		done = append(done, a)
 	}
 	return done, nil
+}
+
+func saveGenerated(f *app.Factory, t *Target, progress ApplyProgress) error {
+	p, err := f.Project()
+	if err != nil {
+		return err
+	}
+	path, warnings, err := p.SaveGenerated(t.Compiled, f.Keys())
+	for _, w := range warnings {
+		f.Warn("%s", w)
+	}
+	if err != nil {
+		return err
+	}
+	progress.Step("Generated secrets for %s in %s: commit it.", strings.Join(t.Generates, " and "), path)
+	return nil
 }

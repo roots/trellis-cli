@@ -79,7 +79,7 @@ func TestEnsureIsAdditive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(added) != 1 || added[0] != "sites/a.com/salts/nonce_salt" {
+	if len(added) != 1 || strings.Join(added[0], "/") != "sites/a.com/salts/nonce_salt" {
 		t.Errorf("added %v", added)
 	}
 	if v, _ := doc.Get("sites", "a.com", "db_password"); v != "keep" {
@@ -134,9 +134,9 @@ func TestEncryptToAgeAndSSHRecipients(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rs, skipped, err := ParseRecipients([]string{alice.pub, ciPub, alice.pub})
-	if err != nil || len(rs) != 2 || len(skipped) != 0 {
-		t.Fatalf("recipients = %d, skipped %v, err %v", len(rs), skipped, err)
+	rs, err := ParseRecipients([]string{alice.pub, ciPub})
+	if err != nil || len(rs) != 2 {
+		t.Fatalf("recipients = %d, err %v", len(rs), err)
 	}
 	plain := []byte("mail:\n  password: s3cret\n")
 	ct, err := Encrypt(plain, rs)
@@ -169,7 +169,7 @@ func TestEncryptToAgeAndSSHRecipients(t *testing.T) {
 	}
 
 	_, err = decrypt(KeySources{Files: []string{bob.path}})
-	if err == nil || !strings.Contains(err.Error(), "access.admins") {
+	if err == nil || !strings.Contains(err.Error(), "trellis access add") {
 		t.Errorf("non-recipient error = %v", err)
 	}
 	_, err = decrypt(KeySources{Files: []string{filepath.Join(dir, "missing")}})
@@ -178,15 +178,16 @@ func TestEncryptToAgeAndSSHRecipients(t *testing.T) {
 	}
 }
 
-func TestUnsupportedSSHKeysAreSkipped(t *testing.T) {
+func TestCanDecrypt(t *testing.T) {
 	priv, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	sp, _ := ssh.NewPublicKey(&priv.PublicKey)
 	ecdsaKey := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sp))) + " carol@laptop"
-	rs, skipped, err := ParseRecipients([]string{ecdsaKey, "sk-ssh-ed25519@openssh.com AAAA dave"})
-	if err != nil || len(rs) != 0 || len(skipped) != 2 || !strings.Contains(skipped[0], "carol@laptop") {
-		t.Errorf("rs=%d skipped=%v err=%v", len(rs), skipped, err)
+	for _, k := range []string{ecdsaKey, "sk-ssh-ed25519@openssh.com AAAA dave", `from="10.0.0.1" ssh-ed25519 AAAA eve`} {
+		if CanDecrypt(k) {
+			t.Errorf("CanDecrypt(%q)", k)
+		}
 	}
-	if _, _, err := ParseRecipients([]string{"ssh-ed25519 notbase64 x"}); err == nil {
+	if _, err := ParseRecipients([]string{"ssh-ed25519 notbase64 x"}); err == nil {
 		t.Error("an invalid key must error")
 	}
 }

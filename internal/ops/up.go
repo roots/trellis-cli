@@ -167,7 +167,7 @@ func Up(ctx context.Context, f *app.Factory, opts UpOptions, progress UpProgress
 	}
 	if t := targets[0]; !t.Plan.Empty() {
 		progress.Step("Applying trellis.yml to %s (%d changes)…", vm.Name, t.Changes())
-		applied, err := Apply(ctx, targets, func(_ *Target, e engine.Event) { progress.Event(e) })
+		applied, err := Apply(ctx, f, targets, ApplyProgress{Step: progress.Step, Event: func(_ *Target, e engine.Event) { progress.Event(e) }})
 		if err != nil {
 			return nil, err
 		}
