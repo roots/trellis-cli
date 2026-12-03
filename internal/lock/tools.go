@@ -1,18 +1,13 @@
 package lock
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"path"
 	"strings"
 	"time"
 )
@@ -145,10 +140,9 @@ func (r HTTPToolResolver) Resolve(ctx context.Context, name string) (Tool, error
 	return Tool{Version: version, SHA256: got}, nil
 }
 
-// resolveArch pins an ArchTool from its latest GitHub release: each
-// architecture's download is checked against the digest GitHub publishes
-// for it, and the binary inside is what's pinned, so plans can compare it
-// with what a server has.
+// resolveArch pins an ArchTool's latest GitHub release by the sha256
+// GitHub publishes for each architecture's archive: one API request, no
+// downloads. Servers check the archive against it before installing.
 func (r HTTPToolResolver) resolveArch(ctx context.Context, name, repo string) (Tool, error) {
 	b, err := r.get(ctx, "https://api.github.com/repos/"+repo+"/releases/latest")
 	if err != nil {
@@ -167,51 +161,16 @@ func (r HTTPToolResolver) resolveArch(ctx context.Context, name, repo string) (T
 	t := Tool{Version: strings.TrimPrefix(rel.Tag, "v"), Arch: map[string]string{}}
 	for _, arch := range ToolArchs {
 		url := ToolArchURL(name, t.Version, arch)
-		digest := ""
 		for _, a := range rel.Assets {
-			if a.URL == url {
-				digest = strings.TrimPrefix(a.Digest, "sha256:")
+			if sum, ok := strings.CutPrefix(a.Digest, "sha256:"); ok && a.URL == url && len(sum) == 64 {
+				t.Arch[arch] = strings.ToLower(sum)
 			}
 		}
-		if digest == "" {
+		if t.Arch[arch] == "" {
 			return Tool{}, fmt.Errorf("%s %s: GitHub has no sha256 for %s", name, t.Version, url)
 		}
-		tgz, err := r.get(ctx, url)
-		if err != nil {
-			return Tool{}, err
-		}
-		if sum := sha256.Sum256(tgz); !strings.EqualFold(hex.EncodeToString(sum[:]), digest) {
-			return Tool{}, fmt.Errorf("%s: sha256 doesn't match GitHub's", url)
-		}
-		bin, err := tarGzMember(tgz, ToolMember(name))
-		if err != nil {
-			return Tool{}, fmt.Errorf("%s: %w", url, err)
-		}
-		sum := sha256.Sum256(bin)
-		t.Arch[arch] = hex.EncodeToString(sum[:])
 	}
 	return t, nil
-}
-
-// tarGzMember returns the file name from a .tar.gz.
-func tarGzMember(tgz []byte, name string) ([]byte, error) {
-	gz, err := gzip.NewReader(bytes.NewReader(tgz))
-	if err != nil {
-		return nil, err
-	}
-	tr := tar.NewReader(gz)
-	for {
-		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			return nil, fmt.Errorf("no %s in the archive", name)
-		}
-		if err != nil {
-			return nil, err
-		}
-		if h.Typeflag == tar.TypeReg && strings.TrimPrefix(path.Clean(h.Name), "./") == name {
-			return io.ReadAll(io.LimitReader(tr, 512<<20))
-		}
-	}
 }
 
 // updateTools pins every tool: existing pins are kept unless refresh.

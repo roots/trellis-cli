@@ -193,13 +193,23 @@ func diff(r *manifest.Resource, obs *state.Observed, prev *state.Generation) (Op
 			return OpCreate, []string{"missing"}
 		}
 		var reasons []string
-		if d.SHA256 != "" && fi.SHA256 != d.SHA256 {
+		old := prev.Applied(r.ID())
+		switch {
+		case d.Member != "":
+			// Pinned by its archive, not the file: what's installed is
+			// what the last apply took out of the archive it pinned.
+			if old == nil {
+				reasons = append(reasons, "not installed by Trellis")
+			} else if old.Download.SHA256 != d.SHA256 {
+				reasons = append(reasons, "sha256 changed")
+			}
+		case d.SHA256 != "" && fi.SHA256 != d.SHA256:
 			reasons = append(reasons, "sha256 mismatch")
 		}
 		if fi.Mode != d.Mode {
 			reasons = append(reasons, fmt.Sprintf("mode %04o → %04o", fi.Mode, d.Mode))
 		}
-		if old := prev.Applied(r.ID()); old != nil && old.Download.URL != d.URL {
+		if old != nil && old.Download.URL != d.URL {
 			reasons = append(reasons, "url changed")
 		}
 		if len(reasons) > 0 {

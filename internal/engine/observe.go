@@ -69,7 +69,9 @@ func Observe(ctx context.Context, h host.Host, desired *manifest.Manifest) (*sta
 		case manifest.KindFile:
 			paths[r.File.Path] = paths[r.File.Path] || !r.File.Absent
 		case manifest.KindDownload:
-			paths[r.Download.Path] = paths[r.Download.Path] || r.Download.SHA256 != ""
+			// A binary from an archive is pinned by the archive: no need to
+			// hash it (Mailpit's is 20 MB).
+			paths[r.Download.Path] = paths[r.Download.Path] || r.Download.SHA256 != "" && r.Download.Member == ""
 		case manifest.KindCert:
 			paths[r.Cert.CertPath] = paths[r.Cert.CertPath] || false
 			paths[r.Cert.KeyPath] = paths[r.Cert.KeyPath] || false

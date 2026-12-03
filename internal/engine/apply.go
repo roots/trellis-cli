@@ -490,11 +490,7 @@ func (r *run) download(d *manifest.Download) error {
 	if err != nil {
 		return err
 	}
-	if d.Member != "" {
-		if data, err = tarMember(data, d.Member); err != nil {
-			return fmt.Errorf("%s: %w", d.URL, err)
-		}
-	}
+
 	if d.SHA256 != "" {
 		sum := sha256.Sum256(data)
 		if got := hex.EncodeToString(sum[:]); !strings.EqualFold(got, d.SHA256) {
@@ -511,6 +507,11 @@ func (r *run) download(d *manifest.Download) error {
 			if !slices.ContainsFunc(d.Fingerprints, func(p string) bool { return strings.EqualFold(p, f) }) {
 				return fmt.Errorf("%s contains key %s, which is not pinned (pinned: %s)", d.URL, f, strings.Join(d.Fingerprints, ", "))
 			}
+		}
+	}
+	if d.Member != "" { // checked as the archive, installed as its file
+		if data, err = tarMember(data, d.Member); err != nil {
+			return fmt.Errorf("%s: %w", d.URL, err)
 		}
 	}
 	return r.h.WriteFile(d.Path, data, d.Mode, "root", "root", nil)

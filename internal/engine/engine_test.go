@@ -802,18 +802,18 @@ func TestEnablingUnitsReloadsSystemdOnce(t *testing.T) {
 	}
 }
 
-// A binary from a release archive: taken out, checked against its pinned
-// sha256, and replaced when the pin changes.
+// A binary from a release archive: the archive is checked against its pin,
+// the binary taken out of it, and replaced when the pin changes.
 func TestDownloadMember(t *testing.T) {
 	h := newFake()
 	url := "https://example.com/tool-linux-amd64.tar.gz"
 	data, _ := h.Fetch(context.Background(), url) // the fake's archive: one "tool"
-	h.ResetLog()
-	want := sha256.Sum256([]byte("binary from " + url))
-	pinned := hex.EncodeToString(want[:])
-	manifestWith := func(sum string) *manifest.Manifest {
+	h.URLs = map[string][]byte{url: data}
+	sum := sha256.Sum256(data)
+	pinned := hex.EncodeToString(sum[:])
+	manifestWith := func(pin string) *manifest.Manifest {
 		m := manifest.New("n", nil)
-		_ = m.Add(manifest.NewArchDownload("/usr/local/bin/tool", "tool", 0o755, map[string]manifest.Source{runtime.GOARCH: {URL: url, SHA256: sum}}))
+		_ = m.Add(manifest.NewArchDownload("/usr/local/bin/tool", "tool", 0o755, map[string]manifest.Source{runtime.GOARCH: {URL: url, SHA256: pin}}))
 		if err := m.ForArch(runtime.GOARCH); err != nil {
 			t.Fatal(err)
 		}
@@ -825,18 +825,29 @@ func TestDownloadMember(t *testing.T) {
 	if f := h.Files["/usr/local/bin/tool"]; f == nil || string(f.Data) != "binary from "+url || f.Mode != 0o755 {
 		t.Fatalf("tool = %+v", f)
 	}
+	h.ResetLog()
 	if p, _ := plan(t, h, m); !p.Empty() {
 		t.Errorf("not converged:\n%s", describe(p))
 	}
-	// Another version: the installed binary no longer matches.
-	if p, _ := plan(t, h, manifestWith(strings.Repeat("0", 64))); p.Empty() {
-		t.Error("a new pin didn't replace the binary")
+	// A plan doesn't download or hash the binary.
+	if fetches := h.Commands("fetch "); len(fetches) > 0 {
+		t.Errorf("plan fetched %v", fetches)
 	}
-	// An archive whose binary doesn't match its pin is refused.
-	h.URLs = map[string][]byte{url: data}
+	// Another version: replaced.
+	if p, _ := plan(t, h, manifestWith(strings.Repeat("0", 64))); !strings.Contains(describe(p), "sha256 changed") {
+		t.Errorf("a new pin didn't replace the binary:\n%s", describe(p))
+	}
+	// An archive that isn't the one pinned is refused, before unpacking.
 	bad := manifestWith(strings.Repeat("0", 64))
 	p, obs := plan(t, h, bad)
 	if _, err := engine.Apply(context.Background(), h, bad, p, obs.Previous, engine.Options{}); err == nil || !strings.Contains(err.Error(), "sha256 mismatch") {
 		t.Errorf("err = %v", err)
+	}
+	// A binary Trellis didn't install is replaced with the pinned one.
+	other := newFake()
+	other.URLs = h.URLs
+	other.Files["/usr/local/bin/tool"] = &hosttest.File{Data: []byte("installed by hand"), Mode: 0o755, Owner: "root", Group: "root"}
+	if p, _ := plan(t, other, m); !strings.Contains(describe(p), "not installed by Trellis") {
+		t.Errorf("a binary from elsewhere was kept:\n%s", describe(p))
 	}
 }

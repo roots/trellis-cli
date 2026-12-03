@@ -38,7 +38,7 @@ type Tool struct {
 	Version string `yaml:"version"`
 	SHA256  string `yaml:"sha256,omitempty"`
 	// Arch pins a tool that differs by server architecture (Go's names):
-	// each one's sha256, of the binary inside its download.
+	// each one's release archive, by sha256.
 	Arch map[string]string `yaml:"arch,omitempty"`
 }
 

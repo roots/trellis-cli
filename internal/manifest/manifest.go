@@ -274,8 +274,9 @@ type Download struct {
 	SHA256       string      `json:"sha256,omitempty"`
 	Fingerprints []string    `json:"fingerprints,omitempty"`
 	Mode         fs.FileMode `json:"mode"`
-	// Member is the file to take out of the .tar.gz at URL. SHA256 is then
-	// the member's, so plans compare it with what's installed.
+	// Member is the file to take out of the .tar.gz at URL. SHA256 pins
+	// the archive, so plans compare it with what the last apply installed
+	// rather than hashing the file.
 	Member string `json:"member,omitempty"`
 	// Arch has the URL and SHA256 for each server architecture (Go's
 	// names: amd64, arm64) when they differ by architecture. The agent
