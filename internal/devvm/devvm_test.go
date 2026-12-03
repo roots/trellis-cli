@@ -87,8 +87,9 @@ func TestLima(t *testing.T) {
 	f := &fakeLima{out: map[string]string{
 		"list --json": `{"name":"other","status":"Running"}` + "\n" +
 			`{"name":"trellis-a.com","status":"Stopped","network":[{"macAddress":"52:55:55:12:34:56","interface":"lima0"}],"config":{"mounts":[{"location":"/src","mountPoint":"/srv/www/a.com/current","writable":true}]}}` + "\n",
-		"shell --workdir / trellis-a.com ip -o link show":          "2: enp0s1: <BROADCAST> link/ether 52:55:55:aa:bb:cc\n3: enp0s2: <BROADCAST> link/ether 52:55:55:12:34:56\n",
-		"shell --workdir / trellis-a.com ip route show dev enp0s2": "default via 192.168.105.1 proto dhcp src 192.168.105.4 metric 100\n",
+		"shell --workdir / trellis-a.com sh -c " + ipScript: "2: enp0s1: <BROADCAST> link/ether 52:55:55:aa:bb:cc\n3: enp0s2: <BROADCAST> link/ether 52:55:55:12:34:56\n---\n" +
+			"default via 192.168.64.1 dev enp0s1 proto dhcp src 192.168.64.9 metric 100\n" +
+			"default via 192.168.105.1 dev enp0s2 proto dhcp src 192.168.105.4 metric 200\n192.168.105.0/24 dev enp0s2 proto kernel scope link src 192.168.105.4\n",
 	}}
 	l := Lima{Exec: f}
 	i, err := l.Get(ctx, "trellis-a.com")

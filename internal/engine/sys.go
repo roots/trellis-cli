@@ -116,8 +116,10 @@ func dropUserSQL(u *manifest.DatabaseUser) string {
 }
 
 const (
-	selectSchemasSQL = "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA;\n"
-	selectUsersSQL   = "SELECT CONCAT(User, '@', Host) FROM mysql.user;\n"
+	// selectSchemasAndUsersSQL lists databases and users in one client
+	// run (a client start is most of the cost), each row tagged.
+	selectSchemasAndUsersSQL = "SELECT CONCAT('db ', SCHEMA_NAME) FROM information_schema.SCHEMATA;\n" +
+		"SELECT CONCAT('user ', User, '@', Host) FROM mysql.user;\n"
 )
 
 // mariadbCmd runs SQL (on stdin, so passwords never appear in argv) against

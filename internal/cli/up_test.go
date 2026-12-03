@@ -90,7 +90,7 @@ func (m *machine) limactl(args []string, stdin io.Reader, stdout io.Writer) erro
 			if v.running {
 				status = "Running"
 			}
-			b, _ := json.Marshal(map[string]any{"name": n, "status": status, "dir": "/lima/" + n,
+			b, _ := json.Marshal(map[string]any{"name": n, "status": status, "dir": "/lima/" + n, "sshLocalPort": 60022,
 				"network": []map[string]string{{"macAddress": "52:55:55:00:00:01", "interface": "lima0"}},
 				"config":  map[string]any{"mounts": v.mounts}})
 			fmt.Fprintf(stdout, "%s\n", b)
@@ -123,11 +123,8 @@ func (m *machine) limactl(args []string, stdin io.Reader, stdout io.Writer) erro
 	case strings.HasPrefix(call, "shell ") && strings.HasSuffix(call, "whoami"):
 		fmt.Fprintln(stdout, "lima")
 		return nil
-	case strings.HasSuffix(call, "ip -o link show"):
-		fmt.Fprintln(stdout, "2: lima0: <BROADCAST> link/ether 52:55:55:00:00:01")
-		return nil
-	case strings.HasSuffix(call, "ip route show dev lima0"):
-		fmt.Fprintln(stdout, "default via 192.168.105.1 proto dhcp src 192.168.105.4 metric 100")
+	case strings.HasSuffix(call, "ip -o link show; echo ---; ip route show"):
+		fmt.Fprint(stdout, "2: lima0: <BROADCAST> link/ether 52:55:55:00:00:01\n---\ndefault via 192.168.105.1 dev lima0 proto dhcp src 192.168.105.4 metric 100\n")
 		return nil
 	}
 	return errors.New("unexpected limactl " + call)
@@ -152,6 +149,12 @@ func TestUpAndDown(t *testing.T) {
 		"Applied trellis.yml to trellis-example.com (generation 1).",
 		"example.com has no vendor/autoload.php: running composer install --no-interaction in trellis-example.com…",
 		"is up at 192.168.105.4", "https://example.test")
+	// up looked the VM up once: its plan didn't ask limactl again.
+	for _, c := range m.calls {
+		if strings.Contains(c, "--format") {
+			t.Errorf("up's plan looked the VM up again: %s", c)
+		}
+	}
 	// Composer runs after the apply (the VM has it then), in the VM, as web.
 	if strings.Index(r.err, "composer install") < strings.Index(r.err, "Applying") {
 		t.Errorf("composer ran before the apply:\n%s", r.err)

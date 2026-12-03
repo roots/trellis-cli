@@ -49,6 +49,18 @@ type Factory struct {
 	Tools      lock.ToolResolver
 
 	project *project.Project
+	// limaVMs are VMs this run already looked up (trellis up), so its
+	// sessions don't ask limactl again.
+	limaVMs map[string]remote.LimaVM
+}
+
+// KnowLimaVM records how to reach the Lima VM name, for this run's
+// sessions.
+func (f *Factory) KnowLimaVM(name string, vm remote.LimaVM) {
+	if f.limaVMs == nil {
+		f.limaVMs = map[string]remote.LimaVM{}
+	}
+	f.limaVMs[name] = vm
 }
 
 // Connection overrides how servers are reached.
@@ -210,7 +222,11 @@ func (f *Factory) Session(ctx context.Context, env *config.Environment, role Rol
 		lima = f.DevVM(env) // the VM trellis up runs
 	}
 	if lima != "" {
-		vm, err := remote.Lima(ctx, ssh.Exec, lima)
+		vm, known := f.limaVMs[lima]
+		var err error
+		if !known {
+			vm, err = remote.Lima(ctx, ssh.Exec, lima)
+		}
 		if err != nil {
 			if f.Conn.Lima == "" {
 				return nil, nil, &Error{Message: err.Error(), Hint: "start the development VM with `trellis up`", Err: err}

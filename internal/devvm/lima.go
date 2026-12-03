@@ -106,10 +106,11 @@ type Lima struct {
 
 // Instance is a Lima VM, as `limactl list --json` reports it.
 type Instance struct {
-	Name    string `json:"name"`
-	Status  string `json:"status"`
-	Dir     string `json:"dir"`
-	Network []struct {
+	Name         string `json:"name"`
+	Status       string `json:"status"`
+	Dir          string `json:"dir"`
+	SSHLocalPort int    `json:"sshLocalPort"`
+	Network      []struct {
 		MACAddress string `json:"macAddress"`
 		Interface  string `json:"interface"`
 	} `json:"network"`
@@ -221,32 +222,34 @@ func (l Lima) SetMounts(ctx context.Context, vm VM) error {
 	return err
 }
 
-var defaultRouteRe = regexp.MustCompile(`default via \S+ .*src ([0-9.]+)`)
+var defaultRouteRe = regexp.MustCompile(`(?m)^default via \S+ dev (\S+) .*src ([0-9.]+)`)
+
+// ipScript lists the VM's interfaces and routes, in one round trip.
+const ipScript = "ip -o link show; echo ---; ip route show"
 
 // IP is the VM's address on its vzNAT network, which your machine reaches.
 func (l Lima) IP(ctx context.Context, i *Instance) (string, error) {
-	dev := "lima0"
+	out, err := l.run(ctx, nil, "shell", "--workdir", "/", i.Name, "sh", "-c", ipScript)
+	if err != nil {
+		return "", fmt.Errorf("the VM's address: %w", err)
+	}
+	links, routes, _ := strings.Cut(string(out), "---\n")
 	// Lima renames the vzNAT interface to lima0, but on some images the
 	// rename fails on first boot: find it by its MAC address then.
-	out, err := l.run(ctx, nil, "shell", "--workdir", "/", i.Name, "ip", "-o", "link", "show")
-	if err == nil {
-		for _, n := range i.Network {
-			for _, line := range strings.Split(string(out), "\n") {
-				if n.MACAddress != "" && strings.Contains(line, n.MACAddress) {
-					if f := strings.Fields(line); len(f) > 1 {
-						dev = strings.TrimSuffix(strings.SplitN(f[1], "@", 2)[0], ":")
-					}
+	dev := "lima0"
+	for _, n := range i.Network {
+		for _, line := range strings.Split(links, "\n") {
+			if n.MACAddress != "" && strings.Contains(line, n.MACAddress) {
+				if f := strings.Fields(line); len(f) > 1 {
+					dev = strings.TrimSuffix(strings.SplitN(f[1], "@", 2)[0], ":")
 				}
 			}
 		}
 	}
-	out, err = l.run(ctx, nil, "shell", "--workdir", "/", i.Name, "ip", "route", "show", "dev", dev)
-	if err != nil {
-		return "", fmt.Errorf("the VM's address: %w", err)
+	for _, m := range defaultRouteRe.FindAllStringSubmatch(routes, -1) {
+		if m[1] == dev {
+			return m[2], nil
+		}
 	}
-	m := defaultRouteRe.FindStringSubmatch(string(out))
-	if m == nil {
-		return "", fmt.Errorf("the VM's address: no default route on %s:\n%s", dev, out)
-	}
-	return m[1], nil
+	return "", fmt.Errorf("the VM's address: no default route on %s:\n%s", dev, routes)
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/roots/trellis-cli/v2/internal/config"
 	"github.com/roots/trellis-cli/v2/internal/devvm"
 	"github.com/roots/trellis-cli/v2/internal/engine"
+	"github.com/roots/trellis-cli/v2/internal/remote"
 	"github.com/roots/trellis-cli/v2/internal/stack"
 	"github.com/roots/trellis-cli/v2/internal/stacks"
 )
@@ -125,6 +126,10 @@ func Up(ctx context.Context, f *app.Factory, opts UpOptions, progress UpProgress
 	}
 	if res.IP, err = lima.IP(ctx, inst); err != nil {
 		return nil, err
+	}
+	// The plan below connects to the VM: it needn't look it up again.
+	if v, err := remote.LimaAt(ctx, f.Exec, inst.Name, inst.Status, inst.SSHLocalPort, inst.Dir); err == nil {
+		f.KnowLimaVM(inst.Name, v)
 	}
 
 	for _, s := range e.Sites {

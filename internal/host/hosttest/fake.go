@@ -444,11 +444,15 @@ func (f *Fake) mariadb(sql string) ([]byte, error) {
 	if f.DBDown {
 		return nil, fmt.Errorf("mariadb: can't connect to local server through socket")
 	}
-	switch {
-	case strings.Contains(sql, "information_schema.SCHEMATA"):
-		return []byte(strings.Join(slices.Sorted(maps.Keys(f.Databases)), "\n") + "\n"), nil
-	case strings.Contains(sql, "FROM mysql.user"):
-		return []byte(strings.Join(slices.Sorted(maps.Keys(f.DBUsers)), "\n") + "\n"), nil
+	if strings.Contains(sql, "information_schema.SCHEMATA") { // the engine's tagged listing
+		var b strings.Builder
+		for _, db := range slices.Sorted(maps.Keys(f.Databases)) {
+			b.WriteString("db " + db + "\n")
+		}
+		for _, u := range slices.Sorted(maps.Keys(f.DBUsers)) {
+			b.WriteString("user " + u + "\n")
+		}
+		return []byte(b.String()), nil
 	}
 	for _, m := range createDBRe.FindAllStringSubmatch(sql, -1) {
 		f.Databases[m[1]] = true

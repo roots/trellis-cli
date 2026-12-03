@@ -103,13 +103,22 @@ type SSH struct {
 func NewSSH() *SSH { return &SSH{Exec: OSExec{}} }
 
 // Argv returns the ssh command for running remote on t.
+//
+// Commands share one connection per server and user (ControlMaster), kept
+// open for 10 minutes after the last one: a new connection costs a
+// handshake, a quarter of a second to a local VM and more over the
+// internet, and people run commands minutes apart. Keepalives drop a
+// connection whose server went away (a hard reboot) within 30 seconds; ssh
+// opens a new one when the old one is gone.
 func (s *SSH) Argv(t Target, remote string) []string {
 	argv := []string{"ssh",
 		"-o", "BatchMode=yes",
 		"-o", "ConnectTimeout=10",
 		"-o", "ControlMaster=auto",
 		"-o", "ControlPath=~/.ssh/trellis-%C",
-		"-o", "ControlPersist=60",
+		"-o", "ControlPersist=10m",
+		"-o", "ServerAliveInterval=10",
+		"-o", "ServerAliveCountMax=3",
 	}
 	for _, o := range s.Options {
 		argv = append(argv, "-o", o)

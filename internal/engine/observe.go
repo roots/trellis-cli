@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/roots/trellis-cli/v2/internal/host"
 	"github.com/roots/trellis-cli/v2/internal/manifest"
@@ -37,7 +38,7 @@ func LoadGeneration(h host.Host) (*state.Generation, error) {
 // Observe collects the state of every resource in desired and in the
 // previous generation (so pruning decisions are based on reality too).
 // It issues a constant number of commands regardless of manifest size:
-// one dpkg-query, one systemctl show, two queries per database server, and
+// one dpkg-query, one systemctl show, one query per database server, and
 // a fingerprint of apt's state (plus a simulated upgrade when that
 // changed).
 func Observe(ctx context.Context, h host.Host, desired *manifest.Manifest) (*state.Observed, error) {
@@ -113,17 +114,17 @@ func Observe(ctx context.Context, h host.Host, desired *manifest.Manifest) (*sta
 
 	for _, key := range slices.Sorted(maps.Keys(dbServers)) {
 		server := dbServers[key]
-		schemas, err1 := h.Run(ctx, mariadbCmd(server, selectSchemasSQL))
-		users, err2 := h.Run(ctx, mariadbCmd(server, selectUsersSQL))
-		if err1 != nil || err2 != nil {
+		out, err := h.Run(ctx, mariadbCmd(server, selectSchemasAndUsersSQL))
+		if err != nil {
 			obs.DBUnknown = true
 			continue
 		}
-		for _, s := range parseLines(schemas) {
-			obs.Databases[dbResourceName(server, s)] = true
-		}
-		for _, u := range parseLines(users) {
-			obs.DBUsers[dbResourceName(server, u)] = true
+		for _, line := range parseLines(out) {
+			if db, ok := strings.CutPrefix(line, "db "); ok {
+				obs.Databases[dbResourceName(server, db)] = true
+			} else if u, ok := strings.CutPrefix(line, "user "); ok {
+				obs.DBUsers[dbResourceName(server, u)] = true
+			}
 		}
 	}
 	return obs, nil

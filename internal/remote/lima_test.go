@@ -3,6 +3,8 @@ package remote_test
 import (
 	"context"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,8 +14,30 @@ import (
 type limactl map[string]string // command → stdout
 
 func (l limactl) Run(_ context.Context, argv []string, _ io.Reader, stdout, _ io.Writer) error {
-	_, _ = io.WriteString(stdout, l[strings.Join(argv[:3], " ")])
+	cmd := strings.Join(argv[:3], " ")
+	out, ok := l[cmd]
+	if !ok && strings.HasPrefix(cmd, "limactl shell") {
+		return io.ErrUnexpectedEOF // a test that mustn't shell into the VM
+	}
+	_, _ = io.WriteString(stdout, out)
 	return nil
+}
+
+// The VM's user comes from the ssh.config Lima writes for it, without a
+// round trip into the VM.
+func TestLimaUserFromSSHConfig(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "dev")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := "Host lima-dev\n  IdentityFile \"/x/_config/user\"\n  User scott\n  Hostname 127.0.0.1\n  Port 60022\n"
+	if err := os.WriteFile(filepath.Join(dir, "ssh.config"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	vm, err := remote.Lima(context.Background(), limactl{"limactl list dev": "Running 60022 " + dir + "\n"}, "dev")
+	if err != nil || vm.User != "scott" || vm.Port != 60022 {
+		t.Fatalf("vm = %+v, %v", vm, err)
+	}
 }
 
 func TestLima(t *testing.T) {

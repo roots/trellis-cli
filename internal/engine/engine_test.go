@@ -160,9 +160,9 @@ func TestNoopRunIsConstantCost(t *testing.T) {
 		t.Fatalf("not empty:\n%s", describe(p))
 	}
 	// One dpkg-query, one fingerprint of apt's state, one systemctl show,
-	// two DB queries: regardless of how many resources the manifest has.
+	// one DB query: regardless of how many resources the manifest has.
 	// No simulated upgrade: apt's state hasn't changed since the last one.
-	if len(h.Log) != 5 || len(h.Commands("apt-get dist-upgrade")) != 0 {
+	if len(h.Log) != 4 || len(h.Commands("apt-get dist-upgrade")) != 0 {
 		t.Errorf("observe ran %d commands:\n%s", len(h.Log), strings.Join(h.Log, "\n"))
 	}
 }

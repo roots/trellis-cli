@@ -15,7 +15,7 @@ import (
 func TestArgvMultiplexes(t *testing.T) {
 	s := &remote.SSH{Options: []string{"StrictHostKeyChecking=accept-new"}}
 	got := strings.Join(s.Argv(remote.Target{Host: "h", Port: 2222, User: "admin"}, "true"), " ")
-	for _, want := range []string{"ControlMaster=auto", "ControlPersist=60", "BatchMode=yes", "-p 2222", "StrictHostKeyChecking=accept-new", "admin@h -- true"} {
+	for _, want := range []string{"ControlMaster=auto", "ControlPersist=10m", "ServerAliveInterval=10", "ServerAliveCountMax=3", "BatchMode=yes", "-p 2222", "StrictHostKeyChecking=accept-new", "admin@h -- true"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("argv missing %q: %s", want, got)
 		}
