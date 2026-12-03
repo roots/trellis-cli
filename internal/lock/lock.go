@@ -1,7 +1,7 @@
 // Package lock reads and writes trellis.lock: everything that would
 // otherwise make compilation depend on the network or on time (package
-// versions, image digests, SSH keys fetched from GitHub, ejected template
-// bases). Compilation is a pure function of trellis.yml + trellis.lock.
+// versions, image digests, ejected template bases). Compilation is a pure
+// function of trellis.yml + trellis.lock.
 package lock
 
 import (
@@ -27,8 +27,6 @@ type Lock struct {
 	Packages map[string]string `yaml:"packages,omitempty"`
 	// Tools pins downloaded binaries (wp-cli, composer).
 	Tools map[string]Tool `yaml:"tools,omitempty"`
-	// SSHKeys maps a key reference (github:<user>) → public keys.
-	SSHKeys map[string][]string `yaml:"ssh_keys,omitempty"`
 	// Ejected records the built-in template hash each ejected file was
 	// copied from, so upgrades can warn when upstream changed.
 	Ejected map[string]Ejected `yaml:"ejected,omitempty"`

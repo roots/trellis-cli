@@ -39,7 +39,7 @@ type env struct {
 	hosts string
 	// github, keys and tools stand in for the network (new and init).
 	github github.Client
-	keys   lock.KeyFetcher
+	keys   github.KeyFetcher
 	tools  lock.ToolResolver
 	// trust stands in for the System keychain (up).
 	trust fakeTrust

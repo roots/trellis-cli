@@ -256,7 +256,7 @@ func (c Command) CommandName() string {
 	return b.String()
 }
 
-// Access lists SSH key references: "github:<user>", "file:<path>" or a
+// Access lists key references: "file:<path>" or a
 // literal public key.
 type Access struct {
 	// Admins log in as admin (passwordless sudo) or root, can deploy, and

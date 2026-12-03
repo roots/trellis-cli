@@ -125,8 +125,9 @@ func (c *Config) Resolve(env string) (*Environment, error) {
 	if _, own := asMap(envDoc["server"])["mail"]; env == DevelopmentEnv && !own {
 		e.Server.Mail = nil
 	}
-	if err := decodeInto(merge(asMap(c.doc["access"]), asMap(envDoc["access"])), &e.Access); err != nil {
-		return nil, fmt.Errorf("environments.%s.access: %w", env, err)
+	var err error
+	if e.Access, err = c.Access(env); err != nil {
+		return nil, err
 	}
 
 	raw := c.File.Environments[env]
@@ -168,6 +169,16 @@ func (c *Config) Resolve(env string) (*Environment, error) {
 		return nil, err
 	}
 	return &e, nil
+}
+
+// Access is environment env's access, whether or not the rest of it is
+// valid (access add gives it its first admin).
+func (c *Config) Access(env string) (a Access, err error) {
+	envDoc := asMap(asMap(c.doc["environments"])[env])
+	if err := decodeInto(merge(asMap(c.doc["access"]), asMap(envDoc["access"])), &a); err != nil {
+		return a, fmt.Errorf("environments.%s.access: %w", env, err)
+	}
+	return a, nil
 }
 
 // merge implements the single merge rule: maps deep-merge, everything else

@@ -135,7 +135,7 @@ func sharedName(p string) string { return config.SharedName(p) }
 // keys resolves key references to authorized_keys content: their SSH keys
 // (age keys only decrypt secrets).
 func (b *builder) keys(refs []string, where string) string {
-	keys, errs := access.ResolveKeys(refs, b.in.Lock, b.in.Project)
+	keys, errs := access.ResolveKeys(refs, b.in.Project)
 	for _, err := range errs {
 		b.Errorf("%s: %v", where, err)
 	}

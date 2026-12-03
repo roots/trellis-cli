@@ -271,7 +271,7 @@ func pin(ctx context.Context, f *app.Factory, key string) <-chan pinned {
 				return
 			}
 		}
-		l, err := lock.Update(ctx, lock.New(), nil, f.KeyFetcher, lock.UpdateOptions{Tools: f.Tools})
+		l, err := lock.Update(ctx, lock.New(), lock.UpdateOptions{Tools: f.Tools})
 		if err != nil {
 			err = fmt.Errorf("trellis.lock: %w", err)
 		}

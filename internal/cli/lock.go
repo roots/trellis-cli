@@ -15,11 +15,9 @@ func newLock(f *app.Factory) *cobra.Command {
 		Use:     "lock",
 		Short:   "Update the versions pinned in trellis.lock",
 		GroupID: "project",
-		Long: `Resolves what compiling would otherwise fetch from the network and pins it
-in trellis.lock, so compiling is offline and always gives the same result:
-
-  - GitHub SSH keys (github:<user> in access)
-  - wp-cli and Composer: exact versions and their sha256
+		Long: `Pins the versions and sha256s of the tools servers get (wp-cli, Composer and
+Mailpit) in trellis.lock, so compiling is offline and always gives the same
+result.
 
 Existing pins are kept; --refresh resolves them again (e.g. to upgrade).`,
 		Args: needEnv(0, 0),
@@ -28,11 +26,7 @@ Existing pins are kept; --refresh resolves them again (e.g. to upgrade).`,
 			if err != nil {
 				return err
 			}
-			refs, err := p.KeyRefs()
-			if err != nil {
-				return err
-			}
-			l, err := lock.Update(cmd.Context(), p.Lock, refs, f.KeyFetcher, lock.UpdateOptions{Refresh: refresh, Tools: f.Tools})
+			l, err := lock.Update(cmd.Context(), p.Lock, lock.UpdateOptions{Refresh: refresh, Tools: f.Tools})
 			if err != nil {
 				return err
 			}
@@ -43,7 +37,7 @@ Existing pins are kept; --refresh resolves them again (e.g. to upgrade).`,
 			for _, name := range lock.ToolNames {
 				tools = append(tools, name+" "+l.Tools[name].Version)
 			}
-			result(f, "Updated %s: %s; %d SSH key references.", p.LockPath(), strings.Join(tools, ", "), len(l.SSHKeys))
+			result(f, "Updated %s: %s.", p.LockPath(), strings.Join(tools, ", "))
 			return nil
 		},
 	}

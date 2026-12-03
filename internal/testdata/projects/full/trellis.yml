@@ -32,8 +32,8 @@ server:
       env: { TS_AUTHKEY: secret:tailscale_authkey }
 
 access:
-  admins: [github:example-admin, file:keys/alice.pub]
-  deploy: [github:example-admin]
+  admins: [ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleAdminKey admin@example, file:keys/alice.pub]
+  deploy: [ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleAdminKey admin@example]
 
 sites:
   example.com:

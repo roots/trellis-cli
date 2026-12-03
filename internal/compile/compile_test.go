@@ -330,7 +330,7 @@ func TestFullProjectCustomizations(t *testing.T) {
 func TestErrorsAreCollected(t *testing.T) {
 	c, err := config.Parse([]byte(`
 version: 1
-access: { admins: [github:missing-from-lock] }
+access: { admins: [github:someone] }
 sites:
   a.com: { repo: r, env: { X: secret:nope } }
 environments:
@@ -350,7 +350,7 @@ environments:
 		t.Fatal("expected errors")
 	}
 	for _, want := range []string{
-		"github:missing-from-lock is not in trellis.lock",
+		"github:someone: trellis.yml doesn't take GitHub users",
 		`secret "nope" is not defined`,
 		"secret sites.a.com.db_password is missing",
 	} {

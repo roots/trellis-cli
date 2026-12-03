@@ -47,10 +47,10 @@ type Factory struct {
 	GOOS string
 	// GitHub downloads releases (trellis new starts from Bedrock's).
 	GitHub github.Client
-	// KeyFetcher and Tools resolve what trellis.lock pins: github: keys,
-	// and Composer and wp-cli.
-	KeyFetcher lock.KeyFetcher
-	Tools      lock.ToolResolver
+	// KeyFetcher fetches GitHub users' keys (access add, new).
+	KeyFetcher github.KeyFetcher
+	// Tools resolves what trellis.lock pins: Composer and wp-cli.
+	Tools lock.ToolResolver
 	// CATrust makes this machine trust the development CA (nil: macOS's
 	// System keychain).
 	CATrust devca.Truster
@@ -96,7 +96,7 @@ func New(version string) *Factory {
 		HostsFile:  "/etc/hosts",
 		GOOS:       runtime.GOOS,
 		GitHub:     github.Client{UserAgent: "trellis-cli/" + version},
-		KeyFetcher: lock.HTTPKeyFetcher{},
+		KeyFetcher: github.HTTPKeyFetcher{},
 		Tools:      lock.HTTPToolResolver{},
 		Net:        probe.System{UserAgent: "trellis-cli/" + version},
 	}

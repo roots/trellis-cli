@@ -145,19 +145,3 @@ func TestRekeyEncryptsPlaintextProductionSecrets(t *testing.T) {
 		t.Errorf("read back %q, %v (from %s)", got, err, path)
 	}
 }
-
-func TestRecipientsNeedLockedGitHubKeys(t *testing.T) {
-	p, _, _ := newProject(t)
-	yml := filepath.Join(p.Root, "trellis.yml")
-	b, _ := os.ReadFile(yml)
-	if err := os.WriteFile(yml, []byte(strings.Replace(string(b), "file:keys/alice.pub", "github:someone", 1)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	p, err := project.Open(p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := p.Recipients("production"); err == nil || !strings.Contains(err.Error(), "trellis lock") {
-		t.Errorf("err = %v", err)
-	}
-}

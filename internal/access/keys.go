@@ -7,8 +7,6 @@ import (
 	"io/fs"
 	"path"
 	"strings"
-
-	"github.com/roots/trellis-cli/v2/internal/lock"
 )
 
 // SSH are the SSH keys among keys. A person's key file can have an age key
@@ -64,14 +62,10 @@ func FileRef(name string) string { return "file:" + FilePath(name) }
 // FilePath is name's key file in the project.
 func FilePath(name string) string { return Dir + "/" + name + ".pub" }
 
-// Name is whom a reference is to: a key file's name, a GitHub user, or a
-// key's comment.
+// Name is whom a reference is to: a key file's name, or a key's comment.
 func Name(ref string) string {
 	if p, ok := strings.CutPrefix(ref, "file:"); ok {
 		return strings.TrimSuffix(path.Base(p), ".pub")
-	}
-	if u, ok := strings.CutPrefix(ref, "github:"); ok {
-		return u
 	}
 	if c := Comment(ref); c != "" {
 		return c
@@ -141,10 +135,10 @@ func Has(file []byte, source string) bool {
 	return false
 }
 
-// ResolveKeys expands key references into public keys: github:<user> (from
-// trellis.lock), file:<path> (relative to the project), or a literal key
+// ResolveKeys expands key references into public keys: file:<path>
+// (relative to the project), or a literal key
 // (ssh-…, ecdsa-…, sk-…, age1…). Duplicates are dropped; order is kept.
-func ResolveKeys(refs []string, l *lock.Lock, project fs.FS) ([]string, []error) {
+func ResolveKeys(refs []string, project fs.FS) ([]string, []error) {
 	var keys []string
 	var errs []error
 	seen := map[string]bool{}
@@ -158,13 +152,7 @@ func ResolveKeys(refs []string, l *lock.Lock, project fs.FS) ([]string, []error)
 	for _, ref := range refs {
 		switch {
 		case strings.HasPrefix(ref, "github:"):
-			ks, ok := l.SSHKeys[ref]
-			if !ok {
-				errs = append(errs, fmt.Errorf("%s is not in trellis.lock (run `trellis lock`)", ref))
-			}
-			for _, k := range ks {
-				add(k)
-			}
+			errs = append(errs, fmt.Errorf("%s: trellis.yml doesn't take GitHub users: remove it there, then run `trellis access add %s`", ref, ref))
 		case strings.HasPrefix(ref, "file:"):
 			if project == nil {
 				errs = append(errs, fmt.Errorf("%s: no project directory", ref))
@@ -181,7 +169,7 @@ func ResolveKeys(refs []string, l *lock.Lock, project fs.FS) ([]string, []error)
 		case isSSH(ref), IsAge(ref):
 			add(ref)
 		default:
-			errs = append(errs, fmt.Errorf("%q must be github:<user>, file:<path> or a public key", ref))
+			errs = append(errs, fmt.Errorf("%q must be file:<path> or a public key", ref))
 		}
 	}
 	return keys, errs

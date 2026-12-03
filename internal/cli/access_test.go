@@ -396,6 +396,38 @@ func TestAccessByHand(t *testing.T) {
 	}
 }
 
+// trellis.yml takes keys, not GitHub users. access add is the way out, even
+// when that leaves no admin.
+func TestAccessGitHubUsers(t *testing.T) {
+	byHand := strings.Replace(teamYML, "[file:keys/scott.pub]", "[file:keys/scott.pub, github:alice]", 1)
+	tm := newTeam(t, teamYML)
+	alice, alicePriv := newKeyPair(t, "")
+	tm.keys = fakeKeys{"alice": strings.TrimSpace(alice)}
+
+	write(t, filepath.Join(tm.dir, "trellis.yml"), byHand)
+	hint := "github:alice: trellis.yml doesn't take GitHub users: remove it there, then run `trellis access add github:alice`"
+	tm.run("plan", "production").want(t, 1, hint)
+	tm.run("check", "production").want(t, 1, hint)
+	tm.run("access", "list").want(t, 0, "! "+hint)
+	tm.run("access", "add", "github:alice").want(t, 1, hint)
+	if tm.has("keys/alice.pub") {
+		t.Error("a refused add wrote keys/alice.pub")
+	}
+	tm.run("access", "remove", "github:alice").want(t, 0, "Removed github:alice")
+	if got := tm.file("trellis.yml"); got != teamYML {
+		t.Errorf("trellis.yml:\n%s", got)
+	}
+
+	// The only admin.
+	write(t, filepath.Join(tm.dir, "trellis.yml"), strings.Replace(teamYML, "access:\n  admins: [file:keys/scott.pub] # the team\n\n", "", 1))
+	tm.run("plan", "production").want(t, 1, "access.admins must list at least one key")
+	tm.run("access", "add", "github:alice").want(t, 3, "You won't be able to decrypt staging and production's secrets")
+	tm.run("access", "add", "scott").want(t, 0, "scott now has admin access to development, staging, production.")
+	tm.run("access", "add", "github:alice").want(t, 0, "Added alice (admin, everywhere)")
+	tm.decrypts(alicePriv, "production", true)
+	tm.run("check", "production").want(t, 0, "✓ production")
+}
+
 func TestAccessList(t *testing.T) {
 	tm := newTeam(t, teamYML)
 	ci, _ := newKeyPair(t, "ci@github")

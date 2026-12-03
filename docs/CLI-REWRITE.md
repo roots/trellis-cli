@@ -342,8 +342,9 @@ shows it for every environment.
   - Secrets are decrypted before anything is written, and only environments
     whose recipients change are re-encrypted. It asks only when you'd lose
     access to secrets yourself.
-  - `trellis.yml` still accepts `github:<user>`, pinned in `trellis.lock`,
-    though nothing writes it any more.
+  - `trellis.yml` doesn't take `github:<user>`: keys pinned in
+    `trellis.lock` would change with `trellis lock --refresh`, which is for
+    upgrading tools, and without re-encrypting secrets.
 - **Built:** generated secrets. Compiling makes up the ones a site lacks, so
   plan, check and status work; `apply` and `up` keep them in the secrets
   file before the server gets them. Apply refuses in CI (the checkout goes

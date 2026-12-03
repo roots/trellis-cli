@@ -99,16 +99,16 @@ func people(p *project.Project) ([]*Person, error) {
 	var out []*Person
 	byRef := map[string]*Person{}
 	for _, env := range p.Config.EnvironmentNames() {
-		e, err := p.Config.Resolve(env)
+		a, err := p.Config.Access(env)
 		if err != nil {
 			return nil, err
 		}
 		for _, role := range Roles {
-			for _, ref := range roleRefs(e.Access, role) {
+			for _, ref := range roleRefs(a, role) {
 				who := byRef[ref]
 				if who == nil {
 					who = &Person{Name: access.Name(ref), Ref: ref, Roles: map[string][]string{}}
-					keys, errs := access.ResolveKeys([]string{ref}, p.Lock, p.FS())
+					keys, errs := access.ResolveKeys([]string{ref}, p.FS())
 					if err := errors.Join(errs...); err != nil {
 						who.Error = err.Error()
 					}
@@ -200,14 +200,14 @@ func (c *AccessChange) Make() error {
 // accessEdit is a change to access being worked out.
 type accessEdit struct {
 	p     *project.Project
-	envs  map[string]*config.Environment
+	envs  map[string]config.Access
 	yml   *yamledit.File
 	orig  []byte
 	files map[string][]byte // changed files: nil when removed
 }
 
 func newAccessEdit(p *project.Project) (*accessEdit, error) {
-	a := &accessEdit{p: p, envs: map[string]*config.Environment{}, files: map[string][]byte{}}
+	a := &accessEdit{p: p, envs: map[string]config.Access{}, files: map[string][]byte{}}
 	var err error
 	if a.orig, err = os.ReadFile(filepath.Join(p.Root, config.FileName)); err != nil {
 		return nil, err
@@ -216,7 +216,7 @@ func newAccessEdit(p *project.Project) (*accessEdit, error) {
 		return nil, fmt.Errorf("%s: %w", config.FileName, err)
 	}
 	for _, env := range p.Config.EnvironmentNames() {
-		if a.envs[env], err = p.Config.Resolve(env); err != nil {
+		if a.envs[env], err = p.Config.Access(env); err != nil {
 			return nil, err
 		}
 	}
@@ -226,7 +226,7 @@ func newAccessEdit(p *project.Project) (*accessEdit, error) {
 // scope checks that envs exist.
 func (a *accessEdit) scope(envs []string) error {
 	for _, env := range envs {
-		if a.envs[env] == nil {
+		if _, ok := a.envs[env]; !ok {
 			return app.Errorf("there's no environment %q in trellis.yml", env).
 				WithHint("environments: %s", strings.Join(a.p.Config.EnvironmentNames(), ", "))
 		}
@@ -248,8 +248,8 @@ func (a *accessEdit) grant(ref, role string, envs []string) error {
 	key := roleKeys[role]
 	if len(envs) > 0 {
 		for _, env := range envs {
-			e := a.envs[env]
-			if has(e.Access) {
+			acc := a.envs[env]
+			if has(acc) {
 				continue
 			}
 			path := []string{"environments", env, "access", key}
@@ -258,7 +258,7 @@ func (a *accessEdit) grant(ref, role string, envs []string) error {
 				err = a.yml.Append(ref, path...)
 			} else {
 				// Its own list starts as the top level's, which it replaces.
-				err = a.yml.Set(append(slices.Clone(roleRefs(e.Access, role)), ref), path...)
+				err = a.yml.Set(append(slices.Clone(roleRefs(acc, role)), ref), path...)
 			}
 			if err != nil {
 				return err
@@ -267,8 +267,8 @@ func (a *accessEdit) grant(ref, role string, envs []string) error {
 		return nil
 	}
 	top := false // whether an environment needs it from the top level
-	for env, e := range a.envs {
-		if has(e.Access) {
+	for env, acc := range a.envs {
+		if has(acc) {
 			continue
 		}
 		if a.own(env, role) == nil {
@@ -292,12 +292,12 @@ func (a *accessEdit) revoke(ref string, envs []string) error {
 				return err
 			}
 		}
-		for env, e := range a.envs {
+		for env, acc := range a.envs {
 			if len(envs) > 0 && !slices.Contains(envs, env) {
 				continue
 			}
 			path := []string{"environments", env, "access", key}
-			switch refs := roleRefs(e.Access, role); {
+			switch refs := roleRefs(acc, role); {
 			case a.own(env, role) != nil:
 				if _, err := a.yml.Remove(ref, path...); err != nil {
 					return err
@@ -313,36 +313,21 @@ func (a *accessEdit) revoke(ref string, envs []string) error {
 	return nil
 }
 
-// refs are every reference in access:, each once.
-func refs(p *project.Project) ([]string, error) {
-	all, err := p.KeyRefs()
-	if err != nil {
-		return nil, err
-	}
-	top := p.Config.File.Access
-	var out []string
-	for _, ref := range slices.Concat(all, top.Admins, top.Deploy, top.Recipients) {
-		if !slices.Contains(out, ref) {
-			out = append(out, ref)
-		}
-	}
-	return out, nil
-}
-
 // keySets are an environment's keys, to see what a change changes.
 type keySets struct{ servers, secrets string }
 
-func keySetsOf(p *project.Project, env string) (k keySets, e *config.Environment, err error) {
-	if e, err = p.Config.Resolve(env); err != nil {
-		return k, nil, err
-	}
-	admins, web, err := p.AuthorizedKeys(e)
+func keySetsOf(p *project.Project, env string) (k keySets, err error) {
+	a, err := p.Config.Access(env)
 	if err != nil {
-		return k, nil, err
+		return k, err
+	}
+	admins, web, err := p.AuthorizedKeys(a)
+	if err != nil {
+		return k, err
 	}
 	recipients, _, err := p.RecipientKeys(env)
 	if err != nil {
-		return k, nil, err
+		return k, err
 	}
 	set := func(keys []string) string {
 		blobs := make([]string, len(keys))
@@ -352,7 +337,7 @@ func keySetsOf(p *project.Project, env string) (k keySets, e *config.Environment
 		slices.Sort(blobs)
 		return strings.Join(slices.Compact(blobs), "\n")
 	}
-	return keySets{set(admins) + "\n\n" + set(web), set(recipients)}, e, nil
+	return keySets{set(admins) + "\n\n" + set(web), set(recipients)}, nil
 }
 
 // finish works out what the change changes: which environments' secrets
@@ -366,13 +351,18 @@ func (a *accessEdit) finish(c *AccessChange, keys secrets.Keys) error {
 	}
 	var cannot []string
 	for _, env := range next.Config.EnvironmentNames() {
-		before, _, err := keySetsOf(a.p, env)
+		e, err := next.Config.Resolve(env)
 		if err != nil {
 			return err
 		}
-		after, e, err := keySetsOf(next, env)
+		after, err := keySetsOf(next, env)
 		if err != nil {
 			return err
+		}
+		before, err := keySetsOf(a.p, env)
+		if err != nil {
+			// What it removes couldn't be read: it changes everything.
+			before = keySets{servers: "?", secrets: "?"}
 		}
 		if before != after {
 			c.Environments = append(c.Environments, env)
@@ -515,7 +505,7 @@ func PlanAccessAdd(ctx context.Context, f *app.Factory, o AccessAdd) (*AccessCha
 			if err != nil {
 				return nil, err
 			}
-			keys, errs := access.ResolveKeys([]string{who.ref}, p.Lock, next.FS())
+			keys, errs := access.ResolveKeys([]string{who.ref}, next.FS())
 			if len(errs) == 0 && len(access.SSH(keys)) == 0 {
 				return nil, app.Errorf("%s only has an age key, which can't log in to servers", c.Name).WithHint("add their SSH key too, or use --role %s", RoleSecrets)
 			}
@@ -544,7 +534,7 @@ func identify(ctx context.Context, f *app.Factory, p *project.Project, o AccessA
 		b, err := fs.ReadFile(p.FS(), access.FilePath(name))
 		return b, err == nil
 	}
-	all, err := refs(p)
+	all, err := p.KeyRefs()
 	if err != nil {
 		return nil, err
 	}
@@ -568,10 +558,6 @@ func identify(ctx context.Context, f *app.Factory, p *project.Project, o AccessA
 		if err != nil {
 			return nil, err
 		}
-		if slices.Contains(all, key) && strings.HasPrefix(key, "github:") {
-			return nil, app.Errorf("trellis.yml has %s already, with its keys pinned in trellis.lock", key).
-				WithHint("to fetch its keys again, remove it (trellis access remove %s) and add it", key)
-		}
 		id.keys = []string{key}
 		if user, ok := strings.CutPrefix(key, "github:"); ok {
 			id.source, name = strings.ToLower(key), strings.ToLower(user)
@@ -589,7 +575,7 @@ func identify(ctx context.Context, f *app.Factory, p *project.Project, o AccessA
 
 	// A key someone has already is theirs.
 	for _, ref := range all {
-		have, _ := access.ResolveKeys([]string{ref}, p.Lock, p.FS())
+		have, _ := access.ResolveKeys([]string{ref}, p.FS())
 		if slices.ContainsFunc(have, id.has) {
 			id.ref = ref
 			if !strings.HasPrefix(ref, "file:") {
@@ -634,7 +620,7 @@ func PlanAccessRemove(f *app.Factory, who string, envs []string) (*AccessChange,
 	if err := a.scope(envs); err != nil {
 		return nil, err
 	}
-	all, err := refs(p)
+	all, err := p.KeyRefs()
 	if err != nil {
 		return nil, err
 	}
@@ -675,12 +661,12 @@ func (a *accessEdit) planRemove(f *app.Factory, ref string, envs []string) (*Acc
 	if err != nil {
 		return nil, err
 	}
-	left, err := refs(next)
+	left, err := next.KeyRefs()
 	if err != nil {
 		return nil, err
 	}
 	if !slices.Contains(left, ref) {
-		keys, _ := access.ResolveKeys([]string{ref}, a.p.Lock, a.p.FS())
+		keys, _ := access.ResolveKeys([]string{ref}, a.p.FS())
 		c.RemovedKeys = publicKeys(keys)
 		if path, ok := strings.CutPrefix(ref, "file:"); ok && strings.HasPrefix(path, access.Dir+"/") {
 			a.files[path] = nil
@@ -700,7 +686,7 @@ func (a *accessEdit) planRemoveKey(f *app.Factory, all []string, who string, env
 		}
 	}
 	for _, ref := range all {
-		keys, _ := access.ResolveKeys([]string{ref}, a.p.Lock, a.p.FS())
+		keys, _ := access.ResolveKeys([]string{ref}, a.p.FS())
 		if !slices.ContainsFunc(keys, func(h string) bool { return access.Blob(h) == access.Blob(key) }) {
 			continue
 		}

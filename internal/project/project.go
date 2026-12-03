@@ -142,12 +142,12 @@ func (p *Project) LoadSecrets(env string, keys secrets.Keys) (*secrets.Doc, secr
 // of the environment's admins and access.recipients that age can encrypt
 // to. cannot are the references with none (ECDSA, security keys).
 func (p *Project) RecipientKeys(env string) (keys, cannot []string, err error) {
-	e, err := p.Config.Resolve(env)
+	a, err := p.Config.Access(env)
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, ref := range slices.Concat(e.Access.Admins, e.Access.Recipients) {
-		ks, errs := access.ResolveKeys([]string{ref}, p.Lock, p.FS())
+	for _, ref := range slices.Concat(a.Admins, a.Recipients) {
+		ks, errs := access.ResolveKeys([]string{ref}, p.FS())
 		if len(errs) > 0 {
 			return nil, nil, errors.Join(errs...)
 		}
@@ -192,15 +192,16 @@ func CannotDecrypt(ref string) string {
 	return fmt.Sprintf("%s can't decrypt secrets: age needs an ed25519 or RSA SSH key, or an age key. Have them run `trellis secrets keygen`, then `trellis access add <the key it prints> --name %s`", name, name)
 }
 
-// AuthorizedKeys are the SSH keys that log in to e's server: as root and
-// admin, and as web (admins can always deploy).
-func (p *Project) AuthorizedKeys(e *config.Environment) (admins, web []string, err error) {
+// AuthorizedKeys are the SSH keys that a lets log in to a server: as root
+// and admin, and as web (admins can always deploy).
+func (p *Project) AuthorizedKeys(a config.Access) (admins, web []string, err error) {
 	resolve := func(refs []string) []string {
-		ks, errs := access.ResolveKeys(refs, p.Lock, p.FS())
+		ks, errs := access.ResolveKeys(refs, p.FS())
 		err = errors.Join(append(errs, err)...)
 		return access.SSH(ks)
 	}
-	return resolve(e.Access.Admins), resolve(e.Access.Deployers()), err
+	admins, web = resolve(a.Admins), resolve(a.Deployers())
+	return admins, web, err
 }
 
 // SaveSecrets writes plaintext secrets for env. Development secrets stay
@@ -352,17 +353,22 @@ func GeneratedSecrets(e *config.Environment) []secrets.Generated {
 	return gen
 }
 
-// KeyRefs lists every SSH key reference across all environments.
+// KeyRefs lists every key reference in access:, each once.
 func (p *Project) KeyRefs() ([]string, error) {
-	var refs []string
-	for _, name := range p.Config.EnvironmentNames() {
-		e, err := p.Config.Resolve(name)
+	top := p.Config.File.Access
+	all := slices.Concat(top.Admins, top.Deploy, top.Recipients)
+	for _, env := range p.Config.EnvironmentNames() {
+		a, err := p.Config.Access(env)
 		if err != nil {
 			return nil, err
 		}
-		refs = append(refs, e.Access.Admins...)
-		refs = append(refs, e.Access.Deploy...)
-		refs = append(refs, e.Access.Recipients...)
+		all = slices.Concat(all, a.Admins, a.Deploy, a.Recipients)
+	}
+	var refs []string
+	for _, ref := range all {
+		if !slices.Contains(refs, ref) {
+			refs = append(refs, ref)
+		}
 	}
 	return refs, nil
 }

@@ -6,8 +6,6 @@ import (
 	"testing/fstest"
 
 	"github.com/google/go-cmp/cmp"
-
-	"github.com/roots/trellis-cli/v2/internal/lock"
 )
 
 func TestAddKeys(t *testing.T) {
@@ -51,8 +49,8 @@ func TestRemoveKey(t *testing.T) {
 // address aren't the same key.
 func TestResolveKeys(t *testing.T) {
 	fsys := fstest.MapFS{"keys/a.pub": {Data: []byte("# a\nssh-ed25519 AAA a@x\r\nfrom=\"10.0.0.1\" ssh-ed25519 BBB\nfrom=\"10.0.0.1\" ssh-ed25519 CCC\n\nage1abc\nssh-ed25519 AAA again\n")}}
-	keys, errs := ResolveKeys([]string{"file:keys/a.pub", "ssh-ed25519 AAA literal", "nope"}, lock.New(), fsys)
-	if len(errs) != 1 || !strings.Contains(errs[0].Error(), `"nope" must be`) {
+	keys, errs := ResolveKeys([]string{"file:keys/a.pub", "ssh-ed25519 AAA literal", "nope", "github:alice"}, fsys)
+	if len(errs) != 2 || !strings.Contains(errs[0].Error(), `"nope" must be`) || !strings.Contains(errs[1].Error(), "trellis access add github:alice") {
 		t.Errorf("errs = %v", errs)
 	}
 	want := []string{"ssh-ed25519 AAA a@x", `from="10.0.0.1" ssh-ed25519 BBB`, `from="10.0.0.1" ssh-ed25519 CCC`, "age1abc"}
@@ -67,7 +65,6 @@ func TestResolveKeys(t *testing.T) {
 func TestName(t *testing.T) {
 	for ref, want := range map[string]string{
 		"file:keys/alice.pub":            "alice",
-		"github:bob":                     "bob",
 		"ssh-ed25519 AAA carol@x":        "carol@x",
 		"age1" + strings.Repeat("q", 40): "age1" + strings.Repeat("q", 20) + "…",
 	} {

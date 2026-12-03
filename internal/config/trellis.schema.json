@@ -4,7 +4,7 @@
       "additionalProperties": false,
       "properties": {
         "admins": {
-          "description": "Admins log in as admin (passwordless sudo) or root, can deploy, and can decrypt secrets. github:\u003cuser\u003e, file:\u003cpath\u003e or a public key.",
+          "description": "Admins log in as admin (passwordless sudo) or root, can deploy, and can decrypt secrets. file:\u003cpath\u003e or a public key: trellis access add writes them.",
           "items": {
             "type": "string"
           },

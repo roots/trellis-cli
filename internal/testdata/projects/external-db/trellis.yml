@@ -5,7 +5,7 @@ sites:
     repo: git@github.com:example/example.com.git
 
 access:
-  admins: [github:example-admin]
+  admins: [ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleAdminKey admin@example]
 
 environments:
   production:
