@@ -258,6 +258,17 @@ func Previous(releases []string, current string) (string, error) {
 	return rs[i-1], nil
 }
 
+// Current is site's current release ("" when it has none, or current is
+// a directory: development's mounted files).
+func Current(ctx context.Context, h host.Host, site string) string {
+	out, err := h.Run(ctx, host.Cmd{Argv: []string{"readlink", path.Join(Root, site, "current")}})
+	link := strings.TrimSpace(string(out))
+	if err != nil || link == "" {
+		return ""
+	}
+	return path.Base(link)
+}
+
 // Rollback switches site's current release to the previous one, then
 // reloads or restarts units as a deploy would. It returns the (from, to)
 // releases.

@@ -7,7 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/roots/trellis-cli/v2/internal/stack"
 )
@@ -122,4 +124,45 @@ func commitOf(ctx context.Context, repo, ref string) (string, error) {
 		return "", fmt.Errorf("%s: no commit %q (is it fetched?)", repo, ref)
 	}
 	return c, nil
+}
+
+// Commit is what people know a commit by.
+type Commit struct {
+	Subject string    `json:"subject"`
+	Author  string    `json:"author"`
+	Time    time.Time `json:"time"`
+}
+
+// Describe reads commit's subject, author and time from repo ("" and zero
+// when it can't).
+func Describe(ctx context.Context, repo, commit string) Commit {
+	out, err := output(ctx, repo, "git", "log", "-1", "--format=%s%x00%an%x00%ct", commit)
+	if err != nil {
+		return Commit{}
+	}
+	parts := strings.SplitN(out, "\x00", 3)
+	if len(parts) != 3 {
+		return Commit{}
+	}
+	c := Commit{Subject: parts[0], Author: parts[1]}
+	if sec, err := strconv.ParseInt(parts[2], 10, 64); err == nil {
+		c.Time = time.Unix(sec, 0)
+	}
+	return c
+}
+
+// CommitsSince counts the commits in commit that release (a release's
+// name, which ends in its commit's short hash) didn't have. ok is false
+// when the clone doesn't know the release's commit.
+func CommitsSince(ctx context.Context, repo, release, commit string) (n int, ok bool) {
+	i := strings.LastIndex(release, "-")
+	if i < 0 {
+		return 0, false
+	}
+	out, err := output(ctx, repo, "git", "rev-list", "--count", release[i+1:]+".."+commit)
+	if err != nil {
+		return 0, false
+	}
+	n, err = strconv.Atoi(out)
+	return n, err == nil
 }

@@ -1,13 +1,17 @@
 package cli
 
 import (
+	"fmt"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/roots/trellis-cli/v2/internal/app"
-	"github.com/roots/trellis-cli/v2/internal/deploy"
 	"github.com/roots/trellis-cli/v2/internal/ops"
+	"github.com/roots/trellis-cli/v2/internal/stack"
+	"github.com/roots/trellis-cli/v2/internal/ui"
 )
 
 func newDeploy(f *app.Factory) *cobra.Command {
@@ -48,15 +52,7 @@ Arguments
 			if err != nil {
 				return err
 			}
-			d, err := ops.Deploy(cmd.Context(), f, e, s, ref, ops.DeployProgress{
-				Building: func(site string, src deploy.Source) {
-					progress(f, "Building %s at %s (%s)…", site, src.From, src.Commit[:7])
-					for _, n := range src.Notes {
-						progress(f, "Note: %s", n)
-					}
-				},
-				Event: event(f),
-			})
+			d, err := ops.Deploy(cmd.Context(), f, e, s, ref)
 			if d != nil {
 				for _, w := range d.Warnings {
 					f.Warn("%s", w)
@@ -65,11 +61,31 @@ Arguments
 			if err != nil {
 				return err
 			}
+			undo := "trellis rollback " + rollbackArgs(e.Name, s.Name, len(e.Sites))
+			url := stack.Scheme(s) + "://" + s.Domain
+			if path := f.Getenv("GITHUB_STEP_SUMMARY"); path != "" {
+				if err := deploySummary(path, d, url, undo); err != nil {
+					f.Warn("couldn't write the job summary: %v", err)
+				}
+			}
 			if f.JSON {
 				return printJSON(f, d)
 			}
-			outcome(f, "Deployed %s to %s: release %s (%s).", d.Site, d.Environment, d.Release, d.Duration.Round(100*time.Millisecond))
-			result(f, "Undo with: trellis rollback %s", rollbackArgs(e.Name, s.Name, len(e.Sites)))
+			th := f.IO.UI.OutTheme
+			result(f, "")
+			f.IO.Status.Outcome = fmt.Sprintf("Deployed %s to %s", d.Site, d.Environment)
+			took := ""
+			if d.Duration >= 100*time.Millisecond {
+				took = " " + th.Dim("("+ui.Duration(d.Duration)+")")
+			}
+			result(f, "%s %s%s", th.OK(), th.Bold(f.IO.Status.Outcome), took)
+			if s.Domain != "" {
+				result(f, "  %s", th.Command(url))
+			}
+			if n := d.NewCommits; n != nil {
+				result(f, "  %s", th.Dim(fmt.Sprintf("%s since the release before (%s)", plural(*n, "new commit"), d.Replaced)))
+			}
+			next(f, "Undo", undo)
 			return nil
 		},
 	}
@@ -97,7 +113,7 @@ or restarts what a deploy would. It logs in as web, like deploys.`,
 			if err != nil {
 				return err
 			}
-			r, err := ops.Rollback(cmd.Context(), f, e, s, event(f))
+			r, err := ops.Rollback(cmd.Context(), f, e, s)
 			if err != nil {
 				return err
 			}
@@ -122,4 +138,43 @@ func rollbackArgs(env, site string, sites int) string {
 		return env + " " + site
 	}
 	return env
+}
+
+// plural is n things: 1 new commit, 3 new commits.
+func plural(n int, thing string) string {
+	if n == 1 {
+		return "1 " + thing
+	}
+	return fmt.Sprintf("%d %ss", n, thing)
+}
+
+// deploySummary adds a deploy to GitHub Actions' job summary (the file
+// $GITHUB_STEP_SUMMARY names), which shows on the run's page.
+func deploySummary(path string, d *ops.Deployed, url, undo string) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "### ✓ Deployed %s to %s\n\n", d.Site, d.Environment)
+	fmt.Fprintf(&b, "- **Release** `%s`\n", d.Release)
+	commit := "`" + d.Commit[:min(7, len(d.Commit))] + "`"
+	if d.Described.Subject != "" {
+		commit += " " + d.Described.Subject
+	}
+	if d.Described.Author != "" {
+		commit += " · " + d.Described.Author
+	}
+	fmt.Fprintf(&b, "- **Commit** %s\n", commit)
+	if n := d.NewCommits; n != nil {
+		fmt.Fprintf(&b, "- **Since the release before** %s (`%s`)\n", plural(*n, "new commit"), d.Replaced)
+	}
+	fmt.Fprintf(&b, "- **Took** %s\n", ui.Duration(d.Duration))
+	fmt.Fprintf(&b, "- **Site** %s\n", url)
+	fmt.Fprintf(&b, "- **Undo** `%s`\n\n", undo)
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = file.WriteString(b.String())
+	if cerr := file.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }

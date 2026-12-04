@@ -276,10 +276,11 @@ func serveRelease(ctx context.Context, h host.Host, lock Locker, req Request, se
 		if req.Deploy == nil {
 			return fmt.Errorf("deploy request has no spec")
 		}
+		from := release.Current(ctx, h, req.Deploy.Site)
 		if err := release.Activate(ctx, h, *req.Deploy, log); err != nil {
 			return err
 		}
-		send(Message{Type: "result", Release: &ReleaseResult{To: req.Deploy.ID}})
+		send(Message{Type: "result", Release: &ReleaseResult{From: from, To: req.Deploy.ID}})
 	case ModeRollback:
 		if req.Rollback == nil {
 			return fmt.Errorf("rollback request has no site")

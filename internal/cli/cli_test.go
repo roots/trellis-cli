@@ -265,7 +265,9 @@ func TestDeployAndRollback(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	r := e.run("deploy", "production")
-	r.want(t, 0, "Building example.com at main (", "Note: the clone has no git remote", "Deployed example.com to production: release 20261201120000-", "Undo with: trellis rollback production")
+	r.want(t, 0, "Deploying example.com to production\n  main ", `"init"`, "the clone has no git remote",
+		"✓ Build       3 files", "✓ Release     switched to 20261201120000-", "kept 5 releases",
+		"✓ Deployed example.com to production", "https://example.com", "Undo: trellis rollback production")
 	if len(e.host.Commands("tar -xzf /home/web/.cache/trellis/")) != 1 {
 		t.Error("release not unpacked")
 	}
@@ -273,6 +275,23 @@ func TestDeployAndRollback(t *testing.T) {
 		if u != "web" {
 			t.Errorf("deploy ran the agent as %s", u)
 		}
+	}
+
+	// Another deploy says what's new since the one it replaces, and in
+	// GitHub Actions adds itself to the job summary.
+	first, _ := exec.Command("git", "-C", site, "rev-parse", "--short=7", "HEAD").Output()
+	e.host.Outputs = map[string]string{"readlink /srv/www/example.com/current": "releases/20261201120000-" + strings.TrimSpace(string(first)) + "\n"}
+	write(filepath.Join(site, "index.php"), "<?php\n", 0o644)
+	git(t, site, "add", ".")
+	git(t, site, "commit", "-qm", "Fix checkout totals")
+	summary := filepath.Join(t.TempDir(), "summary.md")
+	e.getenv["GITHUB_STEP_SUMMARY"] = summary
+	e.run("deploy", "production").want(t, 0, `"Fix checkout totals"`, "1 new commit since the release before (20261201120000-")
+	delete(e.getenv, "GITHUB_STEP_SUMMARY")
+	b, err := os.ReadFile(summary)
+	if err != nil || !strings.Contains(string(b), "### ✓ Deployed example.com to production") ||
+		!strings.Contains(string(b), "Fix checkout totals · t") || !strings.Contains(string(b), "- **Undo** `trellis rollback production`") {
+		t.Errorf("job summary (%v):\n%s", err, b)
 	}
 
 	e.host.Outputs = map[string]string{

@@ -13,6 +13,7 @@ import (
 	"github.com/roots/trellis-cli/v2/internal/config"
 	"github.com/roots/trellis-cli/v2/internal/engine"
 	"github.com/roots/trellis-cli/v2/internal/ops"
+	"github.com/roots/trellis-cli/v2/internal/ui"
 )
 
 func newPull(f *app.Factory) *cobra.Command {
@@ -188,15 +189,7 @@ func copied(tables int, bytes int64, urls int, d time.Duration) string {
 }
 
 // size is bytes for people.
-func size(n int64) string {
-	switch {
-	case n >= 1e9:
-		return fmt.Sprintf("%.1f GB", float64(n)/1e9)
-	case n >= 1e6:
-		return fmt.Sprintf("%.1f MB", float64(n)/1e6)
-	}
-	return fmt.Sprintf("%d KB", (n+999)/1000)
-}
+func size(n int64) string { return ui.Size(n) }
 
 // copying shows how much of a database has been transferred, on one line
 // at a terminal, between the steps.
