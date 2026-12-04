@@ -9,6 +9,9 @@ trellis/ directory:
                   aren't: they only reach your VM)
   trellis.lock    the Composer and wp-cli versions servers get
 
+and AGENTS.md, which tells coding agents how Trellis works (unless the
+site has one: then see trellis docs agents).
+
 It asks for the site's domain (default: the directory's name, when it's a
 domain), your SSH key and the PHP version; --yes takes the defaults.
 Deploys build the site's current branch.

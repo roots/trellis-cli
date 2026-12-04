@@ -101,7 +101,7 @@ func NewRoot(f *app.Factory) *cobra.Command {
 		newPull(f),
 		newStatus(f), newDeploy(f), newRollback(f), newPlan(f, false), newPlan(f, true),
 		newServer(f),
-		newCheck(f), newShow(f), newAccess(f), newSecrets(f), newCI(f), newLock(f), newEject(f),
+		newCheck(f), newShow(f), newAccess(f), newSecrets(f), newCI(f), newLock(f), newEject(f), newDocs(f),
 	)
 	setHelp(root)
 	return root

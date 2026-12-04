@@ -38,6 +38,7 @@ Project
   ci <cmd>                      Set up deploys from CI (GitHub Actions)
   lock                          Update the versions pinned in trellis.lock
   eject <template>              Copy a built-in config template into the project to customize it
+  docs [topic]                  Read the docs for this version of Trellis
 
 Environments are the names under `environments:` in trellis.yml. Commands
 that change a server always need one. In a project, `trellis` alone is

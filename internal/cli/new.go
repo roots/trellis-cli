@@ -30,7 +30,10 @@ const trellisFiles = `  trellis.yml     the site in development, staging and pro
   keys/<you>.pub  your SSH key, so you're the servers' admin
   secrets/        database passwords and salts, encrypted (development's
                   aren't: they only reach your VM)
-  trellis.lock    the Composer and wp-cli versions servers get`
+  trellis.lock    the Composer and wp-cli versions servers get
+
+and AGENTS.md, which tells coding agents how Trellis works (unless the
+site has one: then see trellis docs agents).`
 
 func newNew(f *app.Factory) *cobra.Command {
 	var flags projectFlags
@@ -239,5 +242,8 @@ func printProject(f *app.Factory, res *ops.NewResult) {
 			made = ", created now: back it up"
 		}
 		result(f, "Secrets are encrypted to your personal age key too (%s%s): age can't decrypt with a key only in an SSH agent.", secrets.PersonalKeyFile(app.ConfigDir()), made)
+	}
+	if res.Agents == "kept" {
+		result(f, "The site's AGENTS.md is unchanged: `trellis docs agents` is what coding agents should know about Trellis, to add to it.")
 	}
 }

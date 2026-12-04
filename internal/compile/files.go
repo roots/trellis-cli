@@ -20,7 +20,7 @@ import (
 	"github.com/roots/trellis-cli/v2/internal/templates"
 )
 
-// User customization is files and commands (see CUSTOMIZING.md):
+// User customization is files and commands (see docs/guide/customizing.md):
 //
 //   - server/files/<path> is installed at /<path> on every environment's
 //     server, and server/env/<env>/files/<path> on that environment's only

@@ -1,0 +1,8 @@
+Usage: trellis docs [topic] [options]
+
+Prints a page of Trellis's docs, as Markdown: the ones for the version you
+have, so they always match its commands. Without a topic, lists them.
+
+Examples
+  trellis docs concepts
+  trellis docs customizing | less

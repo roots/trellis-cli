@@ -1,7 +1,8 @@
 # Trellis and coding agents
 
-Status: direction agreed on 2026-12-04, nothing built yet. Decisions are
-marked *decided*; the rest is proposed.
+Status: direction agreed on 2026-12-04. Built since: phase 6 (servers),
+`trellis docs` and AGENTS.md. Decisions are marked *decided*; the rest is
+proposed.
 
 Trellis is built to be driven by coding agents as much as by people. This
 page says what Trellis does itself, what it leaves to agents, and what
@@ -130,45 +131,24 @@ Models were trained on Trellis 1 (Ansible, `group_vars`,
 `wordpress_sites.yml`, `trellis provision`) and will confidently do the
 old thing. So the installed binary is the source of truth:
 
-- **`trellis docs [topic]`**: the docs pages, embedded in the binary, so
-  they always match the installed version. The website serves the same
-  pages, plus an `llms.txt`.
-- **AGENTS.md** from `new` and `init`. It's short, and holds nothing that
-  changes between versions or as the project grows, so it doesn't go
-  stale. Environments and sites come from `trellis status`, and
-  everything else from `trellis docs`. The project owns the file once it's
-  written. A sketch:
-
-  ```markdown
-  # Trellis
-
-  This project uses Trellis 2: everything is in trellis.yml, and there's
-  no Ansible. group_vars, wordpress_sites.yml and ansible-playbook are
-  Trellis 1 and don't apply here.
-
-  Change servers by editing trellis.yml, then:
-
-      trellis check          is the config valid? (offline)
-      trellis plan <env>     what would change (applies nothing)
-      trellis apply <env>    make the change
-      trellis status <env>   did it work?
-      trellis logs <env>     why not
-
-  Don't change servers by hand over SSH: the next apply undoes it.
-
-  Ask before running apply, deploy, rollback, pull, db import or server
-  update/reboot on any environment but development, and before wp, exec,
-  ssh or db outside development.
-
-  `trellis status` lists the environments and sites. `trellis docs` has
-  the docs for the installed version, including recipes for what Trellis
-  leaves to you, such as creating servers. Every command takes --json.
-  ```
-
-- **Recipes,** in the docs: creating a server at Hetzner, DigitalOcean or
-  Vultr, DNS at Cloudflare, moving in from another host, replacing a
-  server, backups, previews. Each ends with the commands that verify it,
-  usually `trellis status` coming back clean.
+- **`trellis docs [topic]`** (built): the pages in `docs/guide/`, embedded
+  in the binary, so they always match the installed version: `concepts`
+  (the mental model, systemd first), `customizing` (files, packages,
+  services, commands), `servers` (the contract) and `agents`. The website
+  can serve the same pages, plus an `llms.txt`.
+- **AGENTS.md** (built, *decided*): `new` writes `docs/guide/agents.md` as
+  the site's AGENTS.md, and `init` does unless the site has one (then it
+  points to `trellis docs agents`). It's the same in every project, with
+  nothing generated: what's specific to a project (environments, servers,
+  sites, settings) comes from the CLI (`trellis status --json`, `show`).
+  It holds the model that doesn't change between versions: Trellis 2 isn't
+  Trellis 1, everything is declared in `trellis.yml` and converged, it's
+  systemd underneath, where changes go, the check loop, and what to ask
+  before running. The project owns the file once it's written.
+- **Recipes,** later, in the docs: creating a server at Hetzner,
+  DigitalOcean or Vultr, DNS at Cloudflare, moving in from another host,
+  replacing a server, backups, previews. Each ends with the commands that
+  verify it, usually `trellis status` coming back clean.
 
 ## Migrations
 
@@ -224,11 +204,11 @@ serving. `status` should say so (the loop, item 3).
 
 ## Order
 
-1. Phase 6 as above: `server reboot`, the server contract page, and errors
-   on a fresh server's first apply.
-2. Errors as JSON.
-3. `apply --plan`.
-4. `trellis docs`, and AGENTS.md from `new` and `init`.
+1. ~~Phase 6~~ (built).
+2. ~~`trellis docs`, and AGENTS.md from `new` and `init`~~ (built: the
+   core concepts; recipes next).
+3. Errors as JSON.
+4. `apply --plan`.
 5. The migration format, `trellis migrate`, and pending migrations in
    `check` and `status`.
 6. Agent evals in `test/e2e/`.

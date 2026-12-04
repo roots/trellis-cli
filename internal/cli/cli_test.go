@@ -133,7 +133,7 @@ func TestHelp(t *testing.T) {
 	e := newEnv(t, "minimal")
 	for _, args := range [][]string{
 		{}, {"new"}, {"init"}, {"up"}, {"down"}, {"open"}, {"wp"}, {"db"}, {"db", "export"}, {"db", "import"}, {"pull"}, {"logs"}, {"ssh"}, {"exec"}, {"status"}, {"deploy"}, {"rollback"}, {"plan"}, {"apply"}, {"server"}, {"server", "update"}, {"server", "reboot"},
-		{"check"}, {"show"}, {"access"}, {"access", "list"}, {"access", "add"}, {"access", "remove"}, {"secrets"}, {"secrets", "set"}, {"ci"}, {"ci", "github"}, {"lock"}, {"eject"},
+		{"check"}, {"show"}, {"access"}, {"access", "list"}, {"access", "add"}, {"access", "remove"}, {"secrets"}, {"secrets", "set"}, {"ci"}, {"ci", "github"}, {"lock"}, {"eject"}, {"docs"},
 	} {
 		name := strings.Join(append([]string{"trellis"}, args...), "-")
 		t.Run(name, func(t *testing.T) {

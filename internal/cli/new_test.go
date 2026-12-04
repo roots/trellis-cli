@@ -21,6 +21,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/roots/trellis-cli/v2/docs/guide"
 	"github.com/roots/trellis-cli/v2/internal/access"
 	"github.com/roots/trellis-cli/v2/internal/github"
 	"github.com/roots/trellis-cli/v2/internal/lock"
@@ -242,8 +243,12 @@ func TestNewWithAnAgentKey(t *testing.T) {
 		t.Fatalf("%v\n%s", err, r.out)
 	}
 	if res.Site != "example.com" || res.Git != "initialized" || res.Admin != "file:keys/scott-w.pub" ||
-		!strings.HasPrefix(res.AgeKey, "age1") || !res.AgeKeyCreated || res.Domains["development"] != "example.test" || len(res.Files) != 6 {
+		!strings.HasPrefix(res.AgeKey, "age1") || !res.AgeKeyCreated || res.Domains["development"] != "example.test" || len(res.Files) != 7 || res.Files[6] != "AGENTS.md" {
 		t.Errorf("%+v", res)
+	}
+	// AGENTS.md is the same in every project: nothing generated in it.
+	if got := readFile(t, filepath.Join(e.dir, "example.com", "AGENTS.md")); got != string(guide.AgentsMD()) {
+		t.Errorf("AGENTS.md:\n%s", got)
 	}
 	tdir := filepath.Join(e.dir, "example.com", "trellis")
 	if got := readFile(t, filepath.Join(tdir, "keys", "scott-w.pub")); got != agentKey+"\n"+res.AgeKey+"\n" {
@@ -331,6 +336,8 @@ func TestInit(t *testing.T) {
 		_ = os.MkdirAll(filepath.Dir(p), 0o755)
 		_ = os.WriteFile(p, []byte(body), 0o644)
 	}
+	// The site's own AGENTS.md is left alone.
+	_ = os.WriteFile(filepath.Join(site, "AGENTS.md"), []byte("# Our site\n"), 0o644)
 	gitIn(t, site, "init", "--quiet")
 	gitIn(t, site, "symbolic-ref", "HEAD", "refs/heads/develop")
 	gitIn(t, site, "remote", "add", "origin", "https://scott:ghp_secret@github.com/example/example.com.git")
@@ -339,7 +346,11 @@ func TestInit(t *testing.T) {
 	e.dir = site
 
 	e.run("init", "--yes", "--key", "github:scott").want(t, 0,
-		"Added Trellis to example.com, in its trellis/ directory.", "staging      staging.example.com", "Next: trellis up")
+		"Added Trellis to example.com, in its trellis/ directory.", "staging      staging.example.com", "Next: trellis up",
+		"The site's AGENTS.md is unchanged: `trellis docs agents`")
+	if got := readFile(t, filepath.Join(site, "AGENTS.md")); got != "# Our site\n" {
+		t.Errorf("AGENTS.md changed: %q", got)
+	}
 	yml := readFile(t, filepath.Join(site, "trellis", "trellis.yml"))
 	for _, want := range []string{"branch: develop", "repo: https://github.com/example/example.com.git", "admins: [file:keys/scott.pub]"} {
 		if !strings.Contains(yml, want) {

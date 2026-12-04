@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/roots/trellis-cli/v2/docs/guide"
 	"github.com/roots/trellis-cli/v2/internal/access"
 	"github.com/roots/trellis-cli/v2/internal/app"
 	"github.com/roots/trellis-cli/v2/internal/config"
@@ -56,8 +57,11 @@ type NewResult struct {
 	// whether it was made now.
 	AgeKey        string `json:"age_key,omitempty"`
 	AgeKeyCreated bool   `json:"age_key_created,omitempty"`
-	// Files are what was written in trellis/, relative to the site.
+	// Files are what was written, relative to the site.
 	Files []string `json:"files"`
+	// Agents is what happened to the site's AGENTS.md: written, or kept
+	// (it had one already).
+	Agents string `json:"agents_md"`
 }
 
 // Git states in NewResult.
@@ -410,7 +414,34 @@ func addTrellis(f *app.Factory, dir string, o ProjectOptions, res *NewResult, lo
 		rel, _ := filepath.Rel(dir, path)
 		res.Files = append(res.Files, filepath.ToSlash(rel))
 	}
-	return nil
+	return writeAgentsMD(dir, res)
+}
+
+// AgentsFile is the file coding agents read for a repository's
+// instructions.
+const AgentsFile = "AGENTS.md"
+
+// writeAgentsMD gives the site an AGENTS.md about Trellis, unless it has
+// one: then it's the site's own, and Trellis leaves it alone. It's the same
+// in every project (trellis docs agents): what's specific to one comes from
+// the CLI.
+func writeAgentsMD(dir string, res *NewResult) error {
+	path := filepath.Join(dir, AgentsFile)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if errors.Is(err, fs.ErrExist) {
+		res.Agents = "kept"
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(guide.AgentsMD()); err != nil {
+		_ = f.Close()
+		return err
+	}
+	res.Agents = "written"
+	res.Files = append(res.Files, AgentsFile)
+	return f.Close()
 }
 
 var unsafeName = regexp.MustCompile(`[^a-z0-9._-]+`)
