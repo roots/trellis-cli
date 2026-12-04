@@ -125,8 +125,8 @@ func New(version string) *Factory {
 	}
 }
 
-// Lima runs limactl, showing its progress on stderr.
-func (f *Factory) Lima() devvm.Lima { return devvm.Lima{Exec: f.Exec, Out: f.IO.ErrOut} }
+// Lima runs limactl.
+func (f *Factory) Lima() devvm.Lima { return devvm.Lima{Exec: f.Exec} }
 
 // Hosts edits /etc/hosts (through sudo, which may ask for a password).
 func (f *Factory) Hosts() devvm.Hosts {

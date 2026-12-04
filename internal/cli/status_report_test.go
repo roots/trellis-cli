@@ -108,7 +108,9 @@ func TestReportsApply(t *testing.T) {
 	}
 	e.stdin = "y\n"
 	got = reported(e.run("apply", "production"))
-	if !slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "working production: ") && strings.HasSuffix(s, " changes to 203.0.113.10") }) ||
+	if !slices.ContainsFunc(got, func(s string) bool {
+		return strings.HasPrefix(s, "working production: ") && strings.HasSuffix(s, " changes to 203.0.113.10")
+	}) ||
 		!strings.HasPrefix(got[len(got)-1], "done Applied production: generation 1 on ") {
 		t.Errorf("reported\n%s", strings.Join(got, "\n"))
 	}

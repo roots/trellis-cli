@@ -1,11 +1,14 @@
 package ops
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/roots/trellis-cli/v2/internal/app"
@@ -17,6 +20,7 @@ import (
 	"github.com/roots/trellis-cli/v2/internal/remote"
 	"github.com/roots/trellis-cli/v2/internal/stack"
 	"github.com/roots/trellis-cli/v2/internal/stacks"
+	"github.com/roots/trellis-cli/v2/internal/ui"
 )
 
 // UpResult is what up reports.
@@ -55,10 +59,12 @@ type UpOptions struct {
 	NoHosts, NoTrust bool
 }
 
-// UpProgress reports up's steps as they happen.
+// UpProgress shows what up's own steps can't: the apply, which the CLI
+// shows as it shows trellis apply.
 type UpProgress struct {
-	Step  func(format string, args ...any)
-	Event func(engine.Event)
+	// Applying is called before up applies trellis.yml to the VM. What it
+	// returns is told each of the apply's events, then how it ended.
+	Applying func(t *Target) (event func(engine.Event), end func(error))
 }
 
 // development resolves the project's development environment.
@@ -101,37 +107,9 @@ func Up(ctx context.Context, f *app.Factory, opts UpOptions, progress UpProgress
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case inst == nil:
-		progress.Step("Creating the development VM %s (the first time takes a few minutes)…", vm.Name)
-		if err := lima.Create(ctx, vm); err != nil {
-			return nil, err
-		}
-		res.Created = true
-	case !inst.MountsMatch(vm):
-		if inst.Running() {
-			progress.Step("The sites' directories changed: restarting %s with them…", vm.Name)
-			if err := lima.Stop(ctx, vm.Name); err != nil {
-				return nil, err
-			}
-		}
-		if err := lima.SetMounts(ctx, vm); err != nil {
-			return nil, err
-		}
-	}
 	if inst == nil || !inst.Running() || !inst.MountsMatch(vm) {
-		if !res.Created {
-			progress.Step("Starting %s…", vm.Name)
-		}
-		if err := lima.Start(ctx, vm.Name); err != nil {
+		if inst, err = startVM(ctx, f, lima, vm, inst, res); err != nil {
 			return nil, err
-		}
-		res.Started = true
-		if inst, err = lima.Get(ctx, vm.Name); err != nil {
-			return nil, err
-		}
-		if inst == nil {
-			return nil, fmt.Errorf("%s isn't there after starting it", vm.Name)
 		}
 	}
 	if res.IP, err = lima.IP(ctx, inst); err != nil {
@@ -157,14 +135,16 @@ func Up(ctx context.Context, f *app.Factory, opts UpOptions, progress UpProgress
 			return nil, err
 		}
 		if !has {
-			progress.Step("Pointing %s at %s in %s (sudo may ask for your password)…", strings.Join(res.Hosts, ", "), res.IP, f.HostsFile)
+			st := f.IO.UI.Start("Hosts", fmt.Sprintf("pointing %s at the VM in %s (sudo may ask for your password)", res.Hosts[0], f.HostsFile))
 			if _, err := hosts.Set(ctx, vm.Name, res.IP, res.Hosts); err != nil {
+				st.Fail("couldn't change " + f.HostsFile)
 				return nil, err
 			}
+			st.Done(hostList(res.Hosts) + " → " + res.IP)
 		}
 	}
 
-	if err := trustCA(ctx, f, opts, res, progress); err != nil {
+	if err := trustCA(ctx, f, opts, res); err != nil {
 		return nil, err
 	}
 
@@ -173,8 +153,12 @@ func Up(ctx context.Context, f *app.Factory, opts UpOptions, progress UpProgress
 		return nil, err
 	}
 	if t := targets[0]; !t.Plan.Empty() {
-		progress.Step("Applying trellis.yml to %s (%d changes)…", vm.Name, t.Changes())
-		applied, err := Apply(ctx, f, targets, ApplyProgress{Step: progress.Step, Event: func(_ *Target, e engine.Event) { progress.Event(e) }})
+		event, end := progress.Applying(t)
+		applied, err := Apply(ctx, f, targets, ApplyProgress{
+			Step:  func(format string, args ...any) { fmt.Fprintf(f.IO.UI.Stderr(), format+"\n", args...) },
+			Event: func(_ *Target, e engine.Event) { event(e) },
+		})
+		end(err)
 		if err != nil {
 			return nil, err
 		}
@@ -182,7 +166,7 @@ func Up(ctx context.Context, f *app.Factory, opts UpOptions, progress UpProgress
 	}
 	// Then what the sites need before they run from your files.
 	for i, s := range e.Sites {
-		ran, err := devSetup(ctx, f, targets[0], vm.Name, s, vm.Mounts[i], progress)
+		ran, err := devSetup(ctx, f, targets[0], vm.Name, s, vm.Mounts[i])
 		if err != nil {
 			return nil, err
 		}
@@ -193,37 +177,112 @@ func Up(ctx context.Context, f *app.Factory, opts UpOptions, progress UpProgress
 	return res, nil
 }
 
+// startVM creates the VM (inst is nil), or restarts it with the sites'
+// directories when they changed, or starts it, as one step that shows
+// what Lima is doing.
+func startVM(ctx context.Context, f *app.Factory, lima devvm.Lima, vm devvm.VM, inst *devvm.Instance, res *UpResult) (*devvm.Instance, error) {
+	what := "starting " + vm.Name
+	switch {
+	case inst == nil:
+		what = "creating " + vm.Name + " (the first time takes a few minutes)"
+	case !inst.MountsMatch(vm) && inst.Running():
+		what = "restarting " + vm.Name + " with the sites' new directories"
+	}
+	st := f.IO.UI.Start("VM", what)
+	lima.Progress = func(msg string) {
+		st.Detail(msg)
+		if p := devvm.Phase(msg); p != "" {
+			st.Update(p)
+		}
+	}
+	fail := func(err error) (*devvm.Instance, error) {
+		st.Fail(strings.TrimSuffix(what, " (the first time takes a few minutes)") + " failed")
+		return nil, err
+	}
+	switch {
+	case inst == nil:
+		if err := lima.Create(ctx, vm); err != nil {
+			return fail(err)
+		}
+		res.Created = true
+	case !inst.MountsMatch(vm):
+		if inst.Running() {
+			if err := lima.Stop(ctx, vm.Name); err != nil {
+				return fail(err)
+			}
+		}
+		if err := lima.SetMounts(ctx, vm); err != nil {
+			return fail(err)
+		}
+	}
+	if err := lima.Start(ctx, vm.Name); err != nil {
+		return fail(err)
+	}
+	res.Started = true
+	inst, err := lima.Get(ctx, vm.Name)
+	if err != nil {
+		return fail(err)
+	}
+	if inst == nil {
+		return fail(fmt.Errorf("%s isn't there after starting it", vm.Name))
+	}
+	st.Done(vm.Name + " " + f.IO.UI.ErrTheme.Dim(f.IO.UI.ErrTheme.Dot()+" "+osName(vm.OS)))
+	return inst, nil
+}
+
+// osName is server.os as people write it: ubuntu-24.04 is Ubuntu 24.04.
+func osName(os string) string {
+	name, version, _ := strings.Cut(os, "-")
+	if name == "" {
+		return os
+	}
+	return strings.ToUpper(name[:1]) + name[1:] + " " + version
+}
+
+// hostList names the domains up points at the VM: the first two, and how
+// many more.
+func hostList(hosts []string) string {
+	if len(hosts) <= 2 {
+		return strings.Join(hosts, ", ")
+	}
+	return fmt.Sprintf("%s, %s and %d more", hosts[0], hosts[1], len(hosts)-2)
+}
+
 // trustCA makes this machine's development CA, the first time, and has the
 // system trust it, once: development's certificates are signed by it.
-func trustCA(ctx context.Context, f *app.Factory, opts UpOptions, res *UpResult, progress UpProgress) error {
+func trustCA(ctx context.Context, f *app.Factory, opts UpOptions, res *UpResult) error {
 	host, _ := os.Hostname()
 	ca, created, err := devca.Ensure(f.CADir(), f.Getenv("USER")+"@"+host, f.Now())
 	if err != nil {
 		return fmt.Errorf("the development CA: %w", err)
 	}
 	res.CA = ca.CertPath()
-	if created {
-		progress.Step("Created this machine's development CA (%s): it signs every project's development certificates.", ca.CertPath())
-	}
 	t := f.Truster()
 	if opts.NoTrust || t.Trusted(ca) {
+		if created {
+			f.IO.UI.Start("HTTPS", "").Done("made this machine's development CA, which signs development's certificates")
+		}
 		return nil
 	}
-	progress.Step("Trusting the development CA in the System keychain, so browsers trust https:// in development (sudo may ask for your password)…")
+	st := f.IO.UI.Start("HTTPS", "trusting this machine's development CA (sudo may ask for your password)")
 	if err := t.Trust(ctx, ca); err != nil {
+		st.Fail("the System keychain didn't take the development CA")
 		return err
 	}
 	res.TrustedCA = true
 	if !t.Trusted(ca) {
-		f.Warn("the System keychain has the development CA, but certificates it signs still aren't trusted; see %s", ca.CertPath())
+		st.Warn("the development CA is in the System keychain, but isn't trusted yet")
+		f.Warn("certificates the development CA signs still aren't trusted; see %s", ca.CertPath())
+		return nil
 	}
+	st.Done("browsers trust https:// in development")
 	return nil
 }
 
 // devSetup runs what the site's type needs before it runs from your files
 // (WordPress: composer install) when it hasn't been done: in the VM, as
 // web, in the site's mount, so it gets the server's tools and versions.
-func devSetup(ctx context.Context, f *app.Factory, t *Target, vm string, s config.Site, mount devvm.Mount, progress UpProgress) (bool, error) {
+func devSetup(ctx context.Context, f *app.Factory, t *Target, vm string, s config.Site, mount devvm.Mount) (bool, error) {
 	d, ok := stacks.Get(s.Type).(stack.Developer)
 	if !ok {
 		return false, nil
@@ -233,14 +292,83 @@ func devSetup(ctx context.Context, f *app.Factory, t *Target, vm string, s confi
 		return false, nil
 	}
 	command := strings.Join(argv, " ")
-	progress.Step("%s has no %s: running %s in %s…", s.Name, missing, command, vm)
+	label := strings.ToUpper(argv[0][:1]) + argv[0][1:]
+	st := f.IO.UI.Start(label, fmt.Sprintf("%s for %s, in the VM", command, s.Name))
 	target := t.server.Target
 	target.RunAs = "web"
-	if err := t.session.SSH.Interactive(ctx, target, mount.MountPoint, argv, false, nil, f.IO.ErrOut, f.IO.ErrOut); err != nil {
+	out := &setupOutput{step: st, what: command}
+	// The mount belongs to your user, so git (which Composer runs to
+	// tell versions) refuses it unless it's marked safe.
+	run := append([]string{"env", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory", "GIT_CONFIG_VALUE_0=" + mount.MountPoint}, argv...)
+	err := t.session.SSH.Interactive(ctx, target, mount.MountPoint, run, false, nil, out, out)
+	out.flush()
+	if err != nil {
+		st.Fail(command+" failed", out.last...)
 		return false, app.Errorf("%s: %s failed in the VM: %v", s.Name, command, err).
 			WithHint("fix it and run `trellis up` again, or run it yourself: trellis exec development %s -- %s", s.Name, command)
 	}
+	st.Done(out.summary())
 	return true, nil
+}
+
+// setupOutput follows a site's setup command (composer install): each line
+// is a detail of its step, packages are counted as they're installed, and
+// the last lines are kept for a failure.
+type setupOutput struct {
+	step       *ui.Step
+	what       string
+	buf        []byte
+	last       []string
+	total, got int
+}
+
+var composerOps = regexp.MustCompile(`Package operations: (\d+) install`)
+
+func (o *setupOutput) Write(p []byte) (int, error) {
+	o.buf = append(o.buf, p...)
+	for {
+		i := bytes.IndexAny(o.buf, "\r\n")
+		if i < 0 {
+			return len(p), nil
+		}
+		o.line(string(o.buf[:i]))
+		o.buf = o.buf[i+1:]
+	}
+}
+
+func (o *setupOutput) flush() {
+	if len(o.buf) > 0 {
+		o.line(string(o.buf))
+		o.buf = nil
+	}
+}
+
+func (o *setupOutput) line(l string) {
+	l = strings.TrimRight(ui.Strip(l), " ")
+	if strings.TrimSpace(l) == "" {
+		return
+	}
+	o.step.Detail(l)
+	if o.last = append(o.last, l); len(o.last) > 8 {
+		o.last = o.last[1:]
+	}
+	if m := composerOps.FindStringSubmatch(l); m != nil {
+		o.total, _ = strconv.Atoi(m[1])
+	}
+	if strings.HasPrefix(strings.TrimSpace(l), "- Installing ") {
+		o.got++
+		if o.total > 0 {
+			o.step.Update(fmt.Sprintf("installing packages · %d of %d", min(o.got, o.total), o.total))
+		}
+	}
+}
+
+// summary says what the command did.
+func (o *setupOutput) summary() string {
+	if o.total > 0 {
+		return fmt.Sprintf("%d packages installed", o.total)
+	}
+	return "ran " + o.what
 }
 
 // DownResult is what down reports.

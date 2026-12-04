@@ -83,6 +83,10 @@ func (m *machine) composerInstall(cmd string) error {
 }
 
 func (m *machine) limactl(args []string, stdin io.Reader, stdout io.Writer) error {
+	if len(args) > 0 && args[0] == "--log-format=json" {
+		args = args[1:]
+		fmt.Fprintf(stdout, `{"level":"info","msg":"Starting the instance %q with VM driver \"vz\"","time":"2026-12-02T18:36:06-05:00"}`+"\n", args[len(args)-1])
+	}
 	call := strings.Join(args, " ")
 	m.calls = append(m.calls, "limactl "+call)
 	name := args[len(args)-1]
@@ -149,10 +153,10 @@ func TestUpAndDown(t *testing.T) {
 	e.exec, e.hosts = m, hosts
 
 	r := e.run("up")
-	r.want(t, 0, "Creating the development VM trellis-example.com",
-		"Applied trellis.yml to trellis-example.com (generation 1).",
-		"example.com has no vendor/autoload.php: running composer install --no-interaction in trellis-example.com…",
-		"is up at 192.168.105.4", "https://example.test")
+	r.want(t, 0, "✓ VM          trellis-example.com · Ubuntu 24.04",
+		"✓ Server      26 packages · 46 files",
+		"✓ Composer    ran composer install --no-interaction",
+		"✓ trellis-example.com is up at 192.168.105.4", "https://example.test")
 	// up looked the VM up once: its plan didn't ask limactl again.
 	for _, c := range m.calls {
 		if strings.Contains(c, "--format") {
@@ -160,10 +164,11 @@ func TestUpAndDown(t *testing.T) {
 		}
 	}
 	// Composer runs after the apply (the VM has it then), in the VM, as web.
-	if strings.Index(r.err, "composer install") < strings.Index(r.err, "Applying") {
+	if strings.Index(r.err, "Composer") < strings.Index(r.err, "Server") {
 		t.Errorf("composer ran before the apply:\n%s", r.err)
 	}
-	if len(m.composer) != 1 || !strings.HasPrefix(m.composer[0], "cd '/srv/www/example.com/current' && sudo -n -u web 'composer' 'install'") {
+	// Git takes the mount, which is yours, as safe: Composer runs it.
+	if len(m.composer) != 1 || !strings.HasPrefix(m.composer[0], "cd '/srv/www/example.com/current' && sudo -n -u web 'env' 'GIT_CONFIG_COUNT=1' 'GIT_CONFIG_KEY_0=safe.directory' 'GIT_CONFIG_VALUE_0=/srv/www/example.com/current' 'composer' 'install'") {
 		t.Errorf("composer ran as %q", m.composer)
 	}
 	if _, err := os.Stat(filepath.Join(site, "vendor/autoload.php")); err != nil {
@@ -181,7 +186,7 @@ func TestUpAndDown(t *testing.T) {
 		t.Error("development's .env isn't in the mounted site")
 	}
 	// Development's mail goes to Mailpit, at https://mail.example.test.
-	if !strings.Contains(r.out, "https://mail.example.test (mail it sends)") {
+	if !strings.Contains(r.out, "https://mail.example.test   mail the sites send") {
 		t.Errorf("up didn't say where mail goes:\n%s", r.out)
 	}
 	if u := e.host.Units["mailpit.service"]; u == nil || !u.Active || !u.Enabled {
@@ -195,7 +200,7 @@ func TestUpAndDown(t *testing.T) {
 	}
 	// The development CA was made, trusted, and signed the site's
 	// certificate.
-	if !strings.Contains(r.err, "Trusting the development CA") || len(e.trust.trusted) != 1 {
+	if !strings.Contains(r.err, "✓ HTTPS       browsers trust https:// in development") || len(e.trust.trusted) != 1 {
 		t.Errorf("the CA wasn't trusted: %v\n%s", e.trust.trusted, r.err)
 	}
 	ca, err := devca.Load(filepath.Join(os.Getenv("TRELLIS_CONFIG_DIR"), "ca"))
@@ -245,7 +250,7 @@ func TestUpAndDown(t *testing.T) {
 	e.run("up").want(t, 1, "example.com: composer install --no-interaction failed in the VM",
 		"trellis exec development example.com -- composer install --no-interaction")
 	m.composerFails = false
-	e.run("up").want(t, 0, "running composer install", "is up at")
+	e.run("up").want(t, 0, "✓ Composer", "is up at")
 }
 
 func yamlUnmarshal(b []byte, v any) error { return yaml.Unmarshal(b, v) }

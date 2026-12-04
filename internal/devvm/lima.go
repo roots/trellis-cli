@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"go.yaml.in/yaml/v3"
 
@@ -100,8 +101,9 @@ func (vm VM) Config() ([]byte, error) {
 // Lima runs limactl.
 type Lima struct {
 	Exec remote.Exec
-	// Out receives limactl's progress (creating and starting take a while).
-	Out io.Writer
+	// Progress is told each of limactl's log messages while it creates,
+	// starts, stops or deletes a VM, which take a while.
+	Progress func(msg string)
 }
 
 // Instance is a Lima VM, as `limactl list --json` reports it.
@@ -147,17 +149,100 @@ func (l Lima) run(ctx context.Context, stdin io.Reader, args ...string) ([]byte,
 	return out.Bytes(), nil
 }
 
-// progress runs a long limactl command, showing its output.
+// progress runs a long limactl command, its log in JSON so each message
+// can be told to Progress. A failure says Lima's last messages.
 func (l Lima) progress(ctx context.Context, stdin io.Reader, args ...string) error {
-	argv := append([]string{"limactl"}, args...)
-	out := l.Out
-	if out == nil {
-		out = io.Discard
-	}
-	if err := l.Exec.Run(ctx, argv, stdin, out, out); err != nil {
+	argv := append([]string{"limactl", "--log-format=json"}, args...)
+	w := &limaLog{report: l.Progress}
+	err := l.Exec.Run(ctx, argv, stdin, w, w)
+	w.flush()
+	if err != nil {
+		if len(w.last) > 0 {
+			return fmt.Errorf("limactl %s: %w\n%s", args[0], err, strings.Join(w.last, "\n"))
+		}
 		return fmt.Errorf("limactl %s: %w", args[0], err)
 	}
 	return nil
+}
+
+// limaLog reads limactl's JSON log lines: each message goes to report,
+// and the last few are kept for errors. Lines that aren't JSON count as
+// messages too.
+type limaLog struct {
+	mu     sync.Mutex
+	report func(string)
+	buf    []byte
+	last   []string
+}
+
+func (w *limaLog) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.buf = append(w.buf, p...)
+	for {
+		i := bytes.IndexByte(w.buf, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		w.line(string(w.buf[:i]))
+		w.buf = w.buf[i+1:]
+	}
+}
+
+func (w *limaLog) flush() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.buf) > 0 {
+		w.line(string(w.buf))
+		w.buf = nil
+	}
+}
+
+func (w *limaLog) line(s string) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return
+	}
+	var entry struct {
+		Level, Msg, Error string
+	}
+	msg := s
+	if json.Unmarshal([]byte(s), &entry) == nil && entry.Msg != "" {
+		msg = entry.Msg
+		if entry.Error != "" {
+			msg += ": " + entry.Error
+		}
+	}
+	if w.last = append(w.last, msg); len(w.last) > 5 {
+		w.last = w.last[1:]
+	}
+	if w.report != nil {
+		w.report(msg)
+	}
+}
+
+// Phase is what a limactl log message says the VM is doing, in a few
+// words, or "" when it says nothing new.
+func Phase(msg string) string {
+	switch {
+	case strings.Contains(msg, "download the image"), strings.Contains(msg, "Downloading the image"):
+		return "downloading the OS image (once)"
+	case strings.HasPrefix(msg, "Converting"), strings.HasPrefix(msg, "Expanding"):
+		return "preparing its disk"
+	case strings.HasPrefix(msg, "Starting the instance"):
+		return "booting"
+	case strings.Contains(msg, `requirement 1 of 2: "ssh"`):
+		return "waiting for SSH"
+	case strings.Contains(msg, "user session is ready"):
+		return "waiting for the user session"
+	case strings.Contains(msg, "boot scripts must have finished"):
+		return "running its boot scripts"
+	case strings.HasPrefix(msg, "Stopping"), strings.Contains(msg, "Sending SIGINT"):
+		return "stopping"
+	case strings.HasPrefix(msg, "READY"):
+		return "ready"
+	}
+	return ""
 }
 
 func lastLine(s string) string {

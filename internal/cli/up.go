@@ -2,11 +2,14 @@ package cli
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/roots/trellis-cli/v2/internal/app"
+	"github.com/roots/trellis-cli/v2/internal/engine"
 	"github.com/roots/trellis-cli/v2/internal/ops"
+	"github.com/roots/trellis-cli/v2/internal/ui"
 )
 
 func newUp(f *app.Factory) *cobra.Command {
@@ -31,9 +34,18 @@ here or with trellis exec development.`,
 		Example: examples("trellis up", "trellis down"),
 		Args:    needEnv(0, 0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			start := f.Now()
 			res, err := ops.Up(cmd.Context(), f, opts, ops.UpProgress{
-				Step:  func(format string, args ...any) { progress(f, format, args...) },
-				Event: event(f),
+				Applying: func(t *ops.Target) (func(engine.Event), func(error)) {
+					st := startApply(f, "Server", t)
+					return st.event, func(err error) {
+						if err != nil {
+							st.fail()
+						} else {
+							st.done()
+						}
+					}
+				},
 			})
 			if err != nil {
 				return err
@@ -41,15 +53,25 @@ here or with trellis exec development.`,
 			if f.JSON {
 				return printJSON(f, res)
 			}
-			if res.Applied != nil {
-				result(f, "Applied trellis.yml to %s (generation %d).", res.VM, res.Applied.Generation)
+			th := f.IO.UI.OutTheme
+			took := ""
+			if d := f.Now().Sub(start); d >= time.Second {
+				took = " " + th.Dim("("+ui.Duration(d)+")")
 			}
-			outcome(f, "The development VM %s is up at %s:", res.VM, res.IP)
+			if res.Applied != nil || res.Started {
+				result(f, "")
+			}
+			f.IO.Status.Outcome = fmt.Sprintf("%s is up at %s", res.VM, res.IP)
+			result(f, "%s %s%s", th.OK(), th.Bold(f.IO.Status.Outcome), took)
+			width := 0
 			for _, s := range res.Sites {
-				result(f, "  %s", s.URL)
+				width = max(width, len(s.URL))
+			}
+			for _, s := range res.Sites {
+				result(f, "  %s", th.Command(s.URL))
 			}
 			if res.Mail != "" {
-				result(f, "  %s (mail it sends)", res.Mail)
+				result(f, "  %s   %s", th.Command(ui.Pad(res.Mail, width)), th.Dim("mail the sites send"))
 			}
 			return nil
 		},

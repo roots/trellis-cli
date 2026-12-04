@@ -1,8 +1,8 @@
 package cli
 
 import (
-	"fmt"
 	"cmp"
+	"fmt"
 	"path"
 	"slices"
 	"strings"
