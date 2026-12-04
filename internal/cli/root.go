@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -33,10 +34,14 @@ func Execute(f *app.Factory, args []string) int {
 	root := NewRoot(f)
 	root.SetArgs(args)
 	err := root.ExecuteContext(ctx)
+	f.IO.UI.Close() // steps still running end above the error
 	if err != nil && !app.Silent(err) {
 		printError(f, err)
 	}
 	endStatus(ctx, f, err)
+	if l := f.IO.UI.Log(); l != nil {
+		_ = l.Close()
+	}
 	return app.ExitCode(err)
 }
 
@@ -71,6 +76,7 @@ func NewRoot(f *app.Factory) *cobra.Command {
 	pf.BoolVar(&f.JSON, "json", false, "Machine-readable output, for CI and agents")
 	pf.StringVarP(&f.Dir, "dir", "C", "", "Run as if trellis was started in `dir`")
 	pf.BoolVar(&noColor, "no-color", false, "Plain output")
+	pf.BoolVarP(&f.IO.UI.Verbose, "verbose", "v", false, "Show every step's details as they happen")
 	// Reaching servers some other way, e.g. a local VM.
 	pf.StringVar(&f.Conn.Host, "host", "", "Connect to `address` instead of the environment's host")
 	pf.StringVar(&f.Conn.Lima, "lima", "", "Connect to the local Lima VM `name`")
@@ -95,11 +101,32 @@ func NewRoot(f *app.Factory) *cobra.Command {
 	return root
 }
 
-// printError prints err to stderr, with its hint.
+// printError prints err to stderr: what failed, then why on the lines
+// after, then what to do (its hint), then the run's log. In color it starts
+// with ✗; plain text keeps "Error:", which is easier to look for.
 func printError(f *app.Factory, err error) {
-	fmt.Fprintf(f.IO.ErrOut, "Error: %s\n", err)
+	t, w := f.IO.UI.ErrTheme, f.IO.UI.Stderr()
+	first, rest, _ := strings.Cut(err.Error(), "\n")
+	if t.Color {
+		fmt.Fprintf(w, "%s %s\n", t.Fail(), t.Bold(first))
+	} else {
+		fmt.Fprintf(w, "Error: %s\n", first)
+	}
+	for _, l := range strings.Split(rest, "\n") {
+		if strings.TrimSpace(l) != "" {
+			fmt.Fprintf(w, "  %s\n", t.Dim(l))
+		}
+	}
 	var e *app.Error
 	if errors.As(err, &e) && e.Hint != "" {
-		fmt.Fprintf(f.IO.ErrOut, "%s\n", e.Hint)
+		for i, l := range strings.Split(e.Hint, "\n") {
+			if i == 0 && t.Color {
+				l = t.Cyan(t.Arrow()) + " " + l
+			}
+			fmt.Fprintf(w, "  %s\n", t.Inline(l))
+		}
+	}
+	if l := f.IO.UI.Log(); l != nil {
+		fmt.Fprintf(w, "  %s %s\n", t.Dim("Log:"), t.Link("file://"+l.Path(), t.Dim(l.Path())))
 	}
 }

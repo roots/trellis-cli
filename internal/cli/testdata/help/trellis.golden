@@ -46,6 +46,7 @@ Options
   -C, --dir dir    Run as if trellis was started in dir
       --json       Machine-readable output, for CI and agents
       --no-color   Plain output
+  -v, --verbose    Show every step's details as they happen
   -y, --yes        Don't ask for confirmation (required without a terminal)
 
 Run `trellis <command> --help` for a command's details.

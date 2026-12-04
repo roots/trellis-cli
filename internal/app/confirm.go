@@ -19,6 +19,7 @@ func (s *IOStreams) Confirm(question string, yes bool) error {
 		return s.needsYes(question)
 	}
 	defer s.Status.Blocked(needsPermission, question)()
+	defer s.UI.Pause()()
 	fmt.Fprintf(s.ErrOut, "%s [y/N] ", question)
 	answer, _ := s.readLine()
 	switch strings.ToLower(strings.TrimSpace(answer)) {
@@ -38,6 +39,7 @@ func (s *IOStreams) ConfirmName(question, name string, yes bool) error {
 		return s.needsYes(question)
 	}
 	defer s.Status.Blocked(needsPermission, question)()
+	defer s.UI.Pause()()
 	fmt.Fprintf(s.ErrOut, "%s\nType %s to continue: ", question, name)
 	answer, _ := s.readLine()
 	if strings.TrimSpace(answer) == name {
@@ -76,6 +78,7 @@ func (s *IOStreams) Ask(q Question, yes bool) (string, error) {
 		return "", &Error{Message: q.Prompt + ": no answer (" + why + ")", Hint: "pass " + q.Flag}
 	}
 	defer s.Status.Blocked(needsAnswer, q.Prompt)()
+	defer s.UI.Pause()()
 	for {
 		if q.Default != "" {
 			fmt.Fprintf(s.ErrOut, "%s [%s]: ", q.Prompt, q.Default)
@@ -113,6 +116,7 @@ func (s *IOStreams) Choose(prompt string, options []string, yes bool) (int, erro
 	if len(options) == 1 || yes || !s.CanPrompt() {
 		return 0, nil
 	}
+	defer s.UI.Pause()()
 	fmt.Fprintln(s.ErrOut, prompt)
 	for i, o := range options {
 		fmt.Fprintf(s.ErrOut, "  %d) %s\n", i+1, o)

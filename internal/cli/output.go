@@ -13,6 +13,7 @@ import (
 
 	"github.com/roots/trellis-cli/v2/internal/app"
 	"github.com/roots/trellis-cli/v2/internal/engine"
+	"github.com/roots/trellis-cli/v2/internal/ui"
 )
 
 // jsonVersion is the version of --json output. Its fields only change
@@ -39,31 +40,56 @@ func printJSON(f *app.Factory, v any) error {
 		return err
 	}
 	pretty.WriteByte('\n')
-	_, err = f.IO.Out.Write(pretty.Bytes())
+	_, err = f.IO.UI.Stdout().Write(pretty.Bytes())
 	return err
 }
 
 // progress prints a line about what's happening to stderr.
 func progress(f *app.Factory, format string, args ...any) {
-	f.IO.Status.Working(fmt.Sprintf(format, args...))
-	fmt.Fprintf(f.IO.ErrOut, format+"\n", args...)
+	msg := fmt.Sprintf(format, args...)
+	f.IO.Status.Working(msg)
+	fmt.Fprintln(f.IO.UI.Stderr(), f.IO.UI.ErrTheme.Inline(msg))
 }
 
-// outcome prints what a command did, which the terminal is told too once
-// the command is done.
+// outcome prints what a command did, after a ✓. The terminal is told too,
+// once the command is done.
 func outcome(f *app.Factory, format string, args ...any) {
-	f.IO.Status.Outcome = fmt.Sprintf(format, args...)
-	result(f, format, args...)
+	msg := fmt.Sprintf(format, args...)
+	f.IO.Status.Outcome = msg
+	t := f.IO.UI.OutTheme
+	text := t.Inline(msg)
+	if !strings.Contains(msg, "`") {
+		text = t.Bold(msg)
+	}
+	fmt.Fprintf(f.IO.UI.Stdout(), "%s %s\n", t.OK(), text)
+}
+
+// next prints what to run next, after a label: "  Undo: trellis rollback
+// production".
+func next(f *app.Factory, label, command string) {
+	t := f.IO.UI.OutTheme
+	fmt.Fprintf(f.IO.UI.Stdout(), "  %s %s\n", t.Dim(label+":"), t.Command(command))
 }
 
 // reports marks a command that tells the terminal what it's doing while it
 // runs: those people wait for.
 const reports = "reports"
 
-// startStatus begins telling the terminal what cmd does.
+// keepLogs is how many logs of long commands are kept.
+const keepLogs = 20
+
+// startStatus begins telling the terminal what cmd does, and keeping a log
+// of it.
 func startStatus(f *app.Factory, cmd *cobra.Command, args []string) {
-	if cmd.Annotations[reports] != "" {
-		f.IO.Status.Start(strings.Join(append([]string{cmd.CommandPath()}, args...), " "))
+	if cmd.Annotations[reports] == "" {
+		return
+	}
+	line := strings.Join(append([]string{cmd.CommandPath()}, args...), " ")
+	f.IO.Status.Start(line)
+	name := strings.Join(append(strings.Fields(cmd.CommandPath())[1:], args...), "-")
+	if l, err := ui.OpenLog(app.LogDir(), name, keepLogs, f.Now); err == nil {
+		l.Printf("%s (trellis %s)", line, f.Version)
+		f.IO.UI.SetLog(l)
 	}
 }
 
@@ -80,9 +106,10 @@ func endStatus(ctx context.Context, f *app.Factory, err error) {
 	}
 }
 
-// result prints a result line for people to stdout.
+// result prints a result line for people to stdout. `code` in it is a
+// command.
 func result(f *app.Factory, format string, args ...any) {
-	fmt.Fprintf(f.IO.Out, format+"\n", args...)
+	fmt.Fprintln(f.IO.UI.Stdout(), f.IO.UI.OutTheme.Inline(fmt.Sprintf(format, args...)))
 }
 
 // event prints a step on a server as it happens.

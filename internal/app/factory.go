@@ -141,6 +141,7 @@ type sudoExec struct {
 
 func (e sudoExec) Run(ctx context.Context, argv []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	defer e.io.Status.Blocked(needsAuth, "sudo may ask for your password")()
+	defer e.io.UI.Pause()()
 	return e.Exec.Run(ctx, argv, stdin, stdout, stderr)
 }
 
@@ -273,9 +274,16 @@ func (f *Factory) Compile(env string) (*project.Compiled, error) {
 	return c, nil
 }
 
-// Warn prints a warning to stderr.
+// Warn prints a warning to stderr: "! ..." in color, "warning: ..."
+// otherwise.
 func (f *Factory) Warn(format string, args ...any) {
-	fmt.Fprintf(f.IO.ErrOut, "warning: "+format+"\n", args...)
+	t := f.IO.UI.ErrTheme
+	msg := t.Inline(fmt.Sprintf(format, args...))
+	if t.Color {
+		fmt.Fprintf(f.IO.UI.Stderr(), "%s %s\n", t.Warn(), msg)
+		return
+	}
+	fmt.Fprintf(f.IO.UI.Stderr(), "warning: %s\n", msg)
 }
 
 // Role is who a session logs in as.

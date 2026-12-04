@@ -12,18 +12,23 @@ import (
 	"os"
 
 	"golang.org/x/term"
+
+	"github.com/roots/trellis-cli/v2/internal/ui"
 )
 
 // IOStreams is where a command reads and writes. Results go to Out;
 // progress, warnings, errors and prompts go to ErrOut, so Out stays
-// clean for pipes and --json.
+// clean for pipes and --json. UI draws on both: what a command prints
+// goes through it, so it stays above the steps running on a terminal. Out
+// and ErrOut themselves are for programs that take over the terminal (ssh,
+// wp, an editor).
 type IOStreams struct {
 	In     io.Reader
 	Out    io.Writer
 	ErrOut io.Writer
+	UI     *ui.Screen
 
 	inTTY, outTTY, errTTY bool
-	color                 bool
 	// in buffers In for prompts, shared so one prompt never reads ahead
 	// into the next one's answer.
 	in *bufio.Reader
@@ -40,21 +45,48 @@ func System() *IOStreams {
 		outTTY: term.IsTerminal(int(os.Stdout.Fd())),
 		errTTY: term.IsTerminal(int(os.Stderr.Fd())),
 	}
-	_, noColor := os.LookupEnv("NO_COLOR")
-	s.color = s.outTTY && !noColor && os.Getenv("TERM") != "dumb"
-	if s.errTTY && os.Getenv("TERM") != "dumb" {
-		s.Status.out = s.ErrOut
+	dumb := os.Getenv("TERM") == "dumb"
+	s.UI = ui.NewScreen(ui.Options{
+		Out: s.Out, Err: s.ErrOut,
+		OutCaps: ui.DetectCaps(s.outTTY, os.Getenv), ErrCaps: ui.DetectCaps(s.errTTY, os.Getenv),
+		OutTTY: s.outTTY, Live: s.errTTY && !dumb,
+		GitHubActions: os.Getenv("GITHUB_ACTIONS") == "true",
+		Width: func() int {
+			w, _, err := term.GetSize(int(os.Stderr.Fd()))
+			if err != nil {
+				return 0
+			}
+			return w
+		},
+		Working: s.Status.Working,
+	})
+	if s.errTTY && !dumb {
+		s.Status.out = rawWriter{s.UI}
 	}
 	return s
 }
 
+// rawWriter writes status reports, which take no room, past the live area.
+type rawWriter struct{ s *ui.Screen }
+
+func (w rawWriter) Write(p []byte) (int, error) { w.s.Raw(string(p)); return len(p), nil }
+
 // Test returns streams backed by buffers, with no terminal.
 func Test() (s *IOStreams, in, out, errOut *bytes.Buffer) {
 	in, out, errOut = &bytes.Buffer{}, &bytes.Buffer{}, &bytes.Buffer{}
-	return &IOStreams{In: in, Out: out, ErrOut: errOut}, in, out, errOut
+	s = &IOStreams{In: in, Out: out, ErrOut: errOut}
+	s.UI = s.plainScreen()
+	return s, in, out, errOut
 }
 
-// SetTTY pretends the streams are (or aren't) a terminal, for tests.
+// plainScreen is a screen for streams that aren't a terminal.
+func (s *IOStreams) plainScreen() *ui.Screen {
+	return ui.NewScreen(ui.Options{Out: s.Out, Err: s.ErrOut, OutCaps: ui.Caps{Unicode: true}, ErrCaps: ui.Caps{Unicode: true},
+		Working: s.Status.Working})
+}
+
+// SetTTY pretends the streams are (or aren't) a terminal, for tests. The
+// screen stays plain, so output stays readable.
 func (s *IOStreams) SetTTY(tty bool) {
 	s.inTTY, s.outTTY, s.errTTY = tty, tty, tty
 	if s.Status.out = nil; tty {
@@ -72,11 +104,14 @@ func (s *IOStreams) IsTerminal() bool { return s.outTTY }
 // ErrIsTerminal reports whether progress goes to a terminal.
 func (s *IOStreams) ErrIsTerminal() bool { return s.errTTY }
 
-// Color reports whether output may use color.
-func (s *IOStreams) Color() bool { return s.color }
+// Color reports whether results may use color.
+func (s *IOStreams) Color() bool { return s.UI.OutTheme.Color }
 
-// DisableColor turns color off (--no-color).
-func (s *IOStreams) DisableColor() { s.color = false }
+// DisableColor turns color off (--no-color), and links with it.
+func (s *IOStreams) DisableColor() {
+	s.UI.OutTheme.Color, s.UI.OutTheme.Links = false, false
+	s.UI.ErrTheme.Color, s.UI.ErrTheme.Links = false, false
+}
 
 // ReadSecret asks for something that mustn't echo, like a key's
 // passphrase.
@@ -86,6 +121,7 @@ func (s *IOStreams) ReadSecret(prompt string) (string, error) {
 		return "", errors.New("a passphrase is needed, but there's no terminal to ask in (set TRELLIS_AGE_KEY or TRELLIS_AGE_KEY_FILE)")
 	}
 	defer s.Status.Blocked(needsAuth, prompt)()
+	defer s.UI.Pause()()
 	fmt.Fprint(s.ErrOut, prompt+" ")
 	fd := int(f.Fd())
 	echoing, err := term.GetState(fd)
