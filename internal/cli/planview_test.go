@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/roots/trellis-cli/v2/internal/engine"
@@ -61,6 +63,14 @@ func TestPlanView(t *testing.T) {
 	}
 	if got := planSummary(p); got != "1 package · 4 files · 2 services · 2 commands · restarted php8.4-fpm · reloaded nginx" {
 		t.Errorf("summary %q", got)
+	}
+}
+
+func TestPlanViewHidesSecrets(t *testing.T) {
+	env := manifest.NewFile("/srv/www/a/shared/.env", "DB_PASSWORD='hunter2'", 0o640, "web", "www-data").AsSensitive()
+	p := &engine.Plan{Generation: 3, Actions: []engine.Action{{Op: engine.OpUpdate, Resource: env, Reasons: []string{"content"}}}}
+	if out := fmt.Sprintf("%+v %s", planView(p), planSummary(p)); strings.Contains(out, "hunter2") {
+		t.Fatalf("the plan view shows a secret: %s", out)
 	}
 }
 

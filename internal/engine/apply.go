@@ -30,6 +30,15 @@ type Event struct {
 	Message string
 }
 
+// String renders an apply event for terminals.
+func (e Event) String() string {
+	s := fmt.Sprintf("  %-8s %s", e.Op, e.Target)
+	if e.Message != "" {
+		s += "  (" + e.Message + ")"
+	}
+	return s
+}
+
 // Options configures Apply.
 type Options struct {
 	Log func(Event)
