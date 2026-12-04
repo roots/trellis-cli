@@ -107,13 +107,13 @@ those off in after.`,
 					return err
 				}
 			}
-			progress(f, "Pulling %s from %s to %s…", plan.Target.Name, source.Name, target.Name)
-			c := newCopying(f)
+			c := startContent(f, "Pull", fmt.Sprintf("%s from %s to %s", plan.Target.Name, source.Name, target.Name))
 			r, err := ops.Pull(cmd.Context(), f, plan, c.progress())
-			c.done()
 			if err != nil {
+				c.fail()
 				return err
 			}
+			c.done(copied(r.Tables, r.Bytes, r.URLs, 0))
 			for _, w := range r.Warnings {
 				f.Warn("%s", w)
 			}
@@ -122,10 +122,10 @@ those off in after.`,
 			}
 			outcome(f, "Pulled %s from %s to %s: %s.", r.Site, r.From, r.To, copied(r.Tables, r.Bytes, r.URLs, r.Duration))
 			if len(r.Skipped) > 0 {
-				result(f, "Without the rows of: %s", strings.Join(r.Skipped, ", "))
+				result(f, "  %s", f.IO.UI.OutTheme.Dim("Without the rows of: "+strings.Join(r.Skipped, ", ")))
 			}
 			if r.Undo {
-				result(f, "Undo with: trellis pull --undo%s", undoArgs(target, plan.Target))
+				next(f, "Undo", "trellis pull --undo"+undoArgs(target, plan.Target))
 			}
 			return nil
 		},
@@ -166,10 +166,13 @@ func undoImport(cmd *cobra.Command, f *app.Factory, e *config.Environment, s con
 			return err
 		}
 	}
-	u, err := ops.UndoImport(cmd.Context(), f, e, s, ops.ContentProgress{Event: event(f)})
+	c := startContent(f, "Undo", s.Name+" on "+e.Name)
+	u, err := ops.UndoImport(cmd.Context(), f, e, s, c.progress())
 	if err != nil {
+		c.fail()
 		return err
 	}
+	c.done(fmt.Sprintf("%d tables", u.Tables))
 	for _, w := range u.Warnings {
 		f.Warn("%s", w)
 	}
@@ -185,56 +188,66 @@ func copied(tables int, bytes int64, urls int, d time.Duration) string {
 	if urls > 0 {
 		s += fmt.Sprintf(", %d URLs changed", urls)
 	}
-	return s + fmt.Sprintf(" (%s)", d.Round(100*time.Millisecond))
+	if d > 0 {
+		s += " (" + ui.Duration(d) + ")"
+	}
+	return s
 }
 
 // size is bytes for people.
 func size(n int64) string { return ui.Size(n) }
 
-// copying shows how much of a database has been transferred, on one line
-// at a terminal, between the steps.
-type copying struct {
-	f     *app.Factory
+// contentStep shows a database being copied as one step: how much has
+// arrived, and what the server is doing with it.
+type contentStep struct {
+	step  *ui.Step
 	mu    sync.Mutex
-	last  time.Time
-	shown bool
+	bytes int64
+	last  string
 }
 
-func newCopying(f *app.Factory) *copying { return &copying{f: f} }
+// startContent starts the step (nil when there's no screen to show it on,
+// as when a database is written to the terminal itself).
+func startContent(f *app.Factory, label, text string) *contentStep {
+	return &contentStep{step: f.IO.UI.Start(label, text), last: text}
+}
 
-func (c *copying) progress() ops.ContentProgress {
+func (c *contentStep) progress() ops.ContentProgress {
 	return ops.ContentProgress{Event: c.event, Copied: c.copied}
 }
 
-func (c *copying) copied(n int64) {
-	if !c.f.IO.ErrIsTerminal() {
+func (c *contentStep) copied(n int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.bytes = n
+	c.update()
+}
+
+func (c *contentStep) event(e engine.Event) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.last = e.Target
+	if e.Message != "" {
+		c.last += " (" + e.Message + ")"
+	}
+	c.step.Detail(c.last)
+	c.step.Say(c.last)
+	c.update()
+}
+
+func (c *contentStep) update() {
+	if c.bytes > 0 {
+		c.step.Update(c.last + " · " + size(c.bytes) + " copied")
 		return
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if now := time.Now(); now.Sub(c.last) > 100*time.Millisecond {
-		c.last, c.shown = now, true
-		fmt.Fprintf(c.f.IO.ErrOut, "\r\033[K  copied %s", size(n))
-	}
+	c.step.Update(c.last)
 }
 
-func (c *copying) event(e engine.Event) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.clear()
-	event(c.f)(e)
-}
+func (c *contentStep) done(summary string) { c.step.Done(summary) }
 
-// done clears the line, before a result or an error.
-func (c *copying) done() {
+func (c *contentStep) fail() {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.clear()
-}
-
-func (c *copying) clear() {
-	if c.shown {
-		fmt.Fprint(c.f.IO.ErrOut, "\r\033[K")
-		c.shown = false
-	}
+	last := c.last
+	c.mu.Unlock()
+	c.step.Fail("stopped at " + last)
 }

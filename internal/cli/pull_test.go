@@ -66,7 +66,7 @@ func TestPull(t *testing.T) {
 	e.run("pull", "--undo").want(t, 1, "nothing to go back to")
 
 	r := e.run("pull")
-	r.want(t, 0, "Pulled example.com from production to development: 2 tables, ", "1 URLs changed", "Without the rows of: wp_orders", "Undo with: trellis pull --undo\n")
+	r.want(t, 0, "Pulled example.com from production to development: 2 tables, ", "1 URLs changed", "Without the rows of: wp_orders", "Undo: trellis pull --undo\n")
 	dev := servers["development"]
 	if got := dev.Tables["example_com_development"]; got["wp_options"] != "INSERT INTO `wp_options` VALUES ('https://example.test/');" || got["wp_orders"] != "" {
 		t.Errorf("development has %v", got)
@@ -126,7 +126,7 @@ func TestPullRefuses(t *testing.T) {
 		t.Errorf("staging ran %q", servers["staging"].Log)
 	}
 	e.stdin = "staging\n"
-	e.run("pull", "--to", "staging", "--allow-mail").want(t, 0, "Undo with: trellis pull --undo --to staging")
+	e.run("pull", "--to", "staging", "--allow-mail").want(t, 0, "Undo: trellis pull --undo --to staging")
 	if got := servers["staging"].Tables["example_com_staging"]["wp_options"]; got != "INSERT INTO `wp_options` VALUES ('https://staging.example.com/');" {
 		t.Errorf("staging has %s", got)
 	}
@@ -192,7 +192,7 @@ func TestPullFails(t *testing.T) {
 func TestDBExportImport(t *testing.T) {
 	e, servers := newPullEnv(t)
 	plain := e.run("db", "export", "production", "--plain")
-	plain.want(t, 0, "Exported example.com from production: 2 tables")
+	plain.want(t, 0, "✓ Export      2 tables")
 	if !strings.HasPrefix(plain.out, `-- Trellis: {"format":1,"site":"example.com","environment":"production"`) || !strings.Contains(plain.out, "jane@example.com") {
 		t.Errorf("exported %s", plain.out)
 	}
@@ -214,7 +214,7 @@ func TestDBExportImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Into another environment, URLs change; pull's settings don't apply.
-	e.run("db", "import", "development", file).want(t, 0, "Imported example.com on development: 2 tables", "1 URLs changed", "Undo with: trellis db import development --undo")
+	e.run("db", "import", "development", file).want(t, 0, "Imported example.com on development: 2 tables", "1 URLs changed", "Undo: trellis db import development --undo")
 	dev := servers["development"]
 	if got := dev.Tables["example_com_development"]; got["wp_options"] != "INSERT INTO `wp_options` VALUES ('https://example.test/');" || !strings.Contains(got["wp_orders"], "jane") {
 		t.Errorf("development has %v", got)

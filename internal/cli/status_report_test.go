@@ -43,12 +43,12 @@ func TestReportsStatus(t *testing.T) {
 		"working trellis pull",
 		"blocked permission This replaces example.com's database on staging with a copy of production's.",
 		"working trellis pull",
-		"working Pulling example.com from production to staging",
-		"working import update database",
-		"working import clear theme roots cache",
-		"working import pull.after",
-		"working import swap",
-		"working import flush the object cache",
+		"working Pull: example.com from production to staging",
+		"working Pull: update database",
+		"working Pull: clear theme roots cache",
+		"working Pull: pull.after",
+		"working Pull: swap (2 tables)",
+		"working Pull: flush the object cache",
 	}
 	if len(got) != len(want)+1 || !slices.Equal(got[:len(want)], want) || !strings.HasPrefix(got[len(want)], "done Pulled example.com from production to staging: 2 tables") {
 		t.Errorf("reported\n%s", strings.Join(got, "\n"))

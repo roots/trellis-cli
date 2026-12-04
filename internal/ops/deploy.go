@@ -230,7 +230,7 @@ func (r *releaseStep) event(e engine.Event) {
 	if e.Message != "" {
 		text += " (" + e.Message + ")"
 	}
-	r.step.Update(text)
+	r.step.Say(text)
 	r.step.Detail(text)
 }
 

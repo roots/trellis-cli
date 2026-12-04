@@ -12,7 +12,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/roots/trellis-cli/v2/internal/app"
-	"github.com/roots/trellis-cli/v2/internal/engine"
 	"github.com/roots/trellis-cli/v2/internal/ui"
 )
 
@@ -110,14 +109,6 @@ func endStatus(ctx context.Context, f *app.Factory, err error) {
 // command.
 func result(f *app.Factory, format string, args ...any) {
 	fmt.Fprintln(f.IO.UI.Stdout(), f.IO.UI.OutTheme.Inline(fmt.Sprintf(format, args...)))
-}
-
-// event prints a step on a server as it happens.
-func event(f *app.Factory) func(engine.Event) {
-	return func(e engine.Event) {
-		f.IO.Status.Working(e.Op + " " + e.Target)
-		fmt.Fprintln(f.IO.ErrOut, e.String())
-	}
 }
 
 // passExit makes a remote command's failure trellis's own exit status,

@@ -164,7 +164,7 @@ func startApply(f *app.Factory, label string, t *ops.Target) *applyStep {
 func (a *applyStep) event(e engine.Event) {
 	a.made = min(a.made+actionEvents(e), a.total)
 	a.last = eventText(e)
-	a.step.Update(fmt.Sprintf("%s · %d of %d", a.last, a.made, a.total))
+	a.step.Say(fmt.Sprintf("%s · %d of %d", a.last, a.made, a.total))
 	a.step.Detail(strings.TrimSpace(e.String()))
 }
 

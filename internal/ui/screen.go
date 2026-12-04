@@ -323,6 +323,15 @@ func (st *Step) Update(text string) {
 	}
 }
 
+// Say changes what the step says it's doing, and tells the terminal's
+// status too: for news (the server's next step), not for counters.
+func (st *Step) Say(text string) {
+	st.Update(text)
+	if w := st.s.o.Working; w != nil {
+		w(Strip(st.label + ": " + text))
+	}
+}
+
 // Detail records a line of the step's own output: always in the log; on
 // screen with Verbose, and in GitHub Actions' log group.
 func (st *Step) Detail(line string) {

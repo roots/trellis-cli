@@ -37,15 +37,28 @@ another environment changes them.`,
 			if f.JSON {
 				return &app.Error{Message: "db export writes the database itself, so there's no --json"}
 			}
-			c := newCopying(f)
-			r, err := ops.ExportDB(cmd.Context(), f, e, s, plain, f.IO.Out, c.progress())
-			c.done()
+			// The database goes to stdout as it is: when that's the
+			// terminal, there's no live step under it.
+			var c *contentStep
+			var pr ops.ContentProgress
+			if !f.IO.IsTerminal() {
+				c = startContent(f, "Export", s.Name+" from "+e.Name)
+				pr = c.progress()
+			}
+			r, err := ops.ExportDB(cmd.Context(), f, e, s, plain, f.IO.Out, pr)
 			if err != nil {
+				if c != nil {
+					c.fail()
+				}
 				return app.Errorf("%w", err).WithHint("what was written isn't the whole database")
 			}
-			// To stderr: the result is the database.
 			f.IO.Status.Outcome = fmt.Sprintf("Exported %s from %s: %d tables, %s.", r.Site, r.Environment, r.Tables, size(r.Bytes))
-			progress(f, "%s", f.IO.Status.Outcome)
+			if c != nil {
+				c.done(fmt.Sprintf("%d tables, %s", r.Tables, size(r.Bytes)))
+			} else {
+				// To stderr: the result is the database.
+				progress(f, "%s", f.IO.Status.Outcome)
+			}
 			return nil
 		},
 	}
@@ -112,13 +125,13 @@ host. For a fresh copy of production elsewhere, use trellis pull.`,
 					return err
 				}
 			}
-			progress(f, "Importing into %s on %s…", s.Name, e.Name)
-			c := newCopying(f)
+			c := startContent(f, "Import", s.Name+" on "+e.Name)
 			r, err := ops.ImportDB(cmd.Context(), f, e, s, domain, in, c.progress())
-			c.done()
 			if err != nil {
+				c.fail()
 				return err
 			}
+			c.done(copied(r.Tables, r.Bytes, r.URLs, 0))
 			for _, w := range r.Warnings {
 				f.Warn("%s", w)
 			}
@@ -127,7 +140,7 @@ host. For a fresh copy of production elsewhere, use trellis pull.`,
 			}
 			outcome(f, "Imported %s on %s: %s.", r.Site, r.Environment, copied(r.Tables, r.Bytes, r.URLs, r.Duration))
 			if r.Undo {
-				result(f, "Undo with: trellis db import %s --undo", rollbackArgs(e.Name, s.Name, len(e.Sites)))
+				next(f, "Undo", "trellis db import "+rollbackArgs(e.Name, s.Name, len(e.Sites))+" --undo")
 			}
 			return nil
 		},
