@@ -54,7 +54,9 @@ working and on what, blocked and what it asks, done or failed and how. Rex
 shows it on tabs and in notifications; other terminals ignore it. It goes to
 stderr, only at a terminal.
 
-Site types other than WordPress are in STACKS.md.
+Site types other than WordPress are in STACKS.md. How Trellis works with
+coding agents, and what it leaves to them (creating servers among other
+things), is in AGENTIC.md.
 
 ## Starting assumptions
 
@@ -64,9 +66,10 @@ Site types other than WordPress are in STACKS.md.
   `trellis.yml` but an Ansible project is found, the CLI points to 1.x and
   to the migration prompt.
 - **The CLI design's four open decisions take the proposals:**
-  environments as positional arguments, `server create` writes only
-  `host:` and `provider:`, generated secrets are created automatically,
-  and `up`/`status` come first.
+  environments as positional arguments, generated secrets are created
+  automatically, and `up`/`status` come first. The fourth (what
+  `server create` writes) went away with `server create`: servers are
+  created outside Trellis (AGENTIC.md).
 - **WordPress-first.** Other site types (`static`, `service`, later
   `laravel`; see STACKS.md) can share servers with WordPress sites, but
   they never change WordPress's commands or wording:
@@ -84,7 +87,7 @@ trellis exec <env> [site] -- <command>
 trellis pull [from] [site] | db export | db import
 trellis deploy | rollback | plan | apply              <env> [site]
 trellis status                                        [env]
-trellis server create | update | reboot | console | destroy   <env>
+trellis server update | reboot                        <env>
 trellis check | show | secrets | access | ci github | lock | eject
 ```
 
@@ -105,11 +108,11 @@ use it too. `wp` is `exec` with `wp` in front.
 ```
 cmd/trellis ── cli: parse, resolve env/site, confirm, render
                  │
-               ops: use cases (Up, Deploy, Pull, CreateServer…) → typed results
+               ops: use cases (Up, Deploy, Pull…) → typed results
                  │
    ┌─────────────┼───────────────────┬───────────────┬──────────────────┐
  project       remote              devvm           integrations
- find, load,   ssh session,        Lima, hosts,    providers, gh,
+ find, load,   ssh session,        Lima, hosts,    gh,
  secrets,      agent protocol,     trust, dev CA   SQL apps, browser
  yaml edits    uploads
    │              │
@@ -121,7 +124,7 @@ The engineering rules:
 
 1. **Pure core, side effects at the edges.** Compiling already works this
    way. Use cases get their side effects through one Factory: local
-   processes, SSH, providers, GitHub, prompts and the clock. There's no
+   processes, SSH, GitHub, prompts and the clock. There's no
    global state and no `init()` registration.
 2. **Commands stay thin.** A command parses its arguments, calls a use
    case and renders the result. Every use case returns a typed result plus
@@ -172,7 +175,7 @@ The engineering rules:
      static site; wp is for WordPress sites`.
 7. **One YAML editor that keeps comments and key order**, built on yaml.v3
    nodes. Every command that writes `trellis.yml` goes through it: `new`,
-   `init`, `access`, `ci github` and `server create`.
+   `init`, `access`, `ci github` and `migrate`.
 8. **Help text is product copy.** Templates match the design, every
    `--help` has a golden test, and the docs pages are generated from the
    same command tree.
@@ -217,7 +220,6 @@ internal/stack/       site type interfaces; php/, wordpress/, static/, service/
 internal/stacks/      type name → stack (STACKS.md)
 internal/yamledit/
 internal/devvm/       lima, hosts, trust, devca
-internal/provider/    hetzner, digitalocean
 internal/github/      gh wrapper, release downloads
 internal/sqlapp/      TablePlus, Sequel Ace
 internal/selfupdate/  internal/plugin/
@@ -240,12 +242,12 @@ deploy commands.
 | `cmd/converge*.go` | 1.4k | **Port** to the new commands: connection setup, the plan/apply flow, secrets |
 | `pkg/lima`, `pkg/vm` | | **Adapt** for `up`/`down`. Keep the config template, instance state from `limactl`, port finder, vz/qemu choice, and the hosts file with its sudoers rule. Remove the Ansible inventory and the dependency on the Ansible project model (`trellis.Trellis`) |
 | `pkg/trust` | | **Keep** the macOS, Linux and NSS stores and the revocation state. Point it at the dev CA instead of Ansible's paths |
-| `pkg/server` | | **Keep** Hetzner and DigitalOcean, including their DNS support. Add cloud-init user data, `DeleteServer` and a console URL (`Tags` already exists for labels) |
+| `pkg/server` | 1.1k | **Delete**, with the DigitalOcean and Hetzner libraries. Servers are created outside Trellis (AGENTIC.md) |
 | `pkg/db_opener` | | **Keep** |
 | `cmd/key_generate.go` | | **Reuse its logic** for `ci github`: the `gh` checks, deploy key and `gh secret set` |
 | `github/`, `update/`, `plugin/`, `app_paths/`, `cli_config/`, `command/`, spinner | 4.8k with the rows above | **Keep**. `command/`'s exec helper and `remote.Exec` become one interface. The plugin finder is ported to cobra |
 | `trellis/`, `pkg/ansible`, `pkg/doctor`, `digitalocean/` | 3.2k | **Delete** |
-| Other `cmd/*.go` | 7.3k | **Delete**. `logs`, `ssh`, `open`, `db`, `new` and `server create` are rewritten as small commands, reusing their flows |
+| Other `cmd/*.go` | 7.3k | **Delete**. `logs`, `ssh`, `open`, `db` and `new` are rewritten as small commands, reusing their flows |
 
 About 15k lines carry over: the engine plus the support packages. The new
 code is the command layer, the use cases and the features below.
@@ -255,6 +257,7 @@ These aren't carried over:
 - Ansible's vars model, playbooks, Galaxy, Vault and virtualenv;
 - doctor-by-playbook (replaced by `status`);
 - wp-cli alias generation (replaced by `trellis wp <env>`);
+- `server create` and `server dns`, with their providers (AGENTIC.md);
 - `dot_env`, Valet, the droplet commands and the Xdebug tunnel. Xdebug
   could come back later as a development setting.
 
@@ -470,21 +473,23 @@ the workflow uses `roots/setup-trellis-cli@v2`.
 against a VM with a fake `gh` (strict host keys, the key from the
 environment); a real push waits for setup-trellis-cli v2.
 
-### Phase 6: Servers (medium)
+### Phase 6: Servers (small)
 
-`server create`, `reboot`, `console`, `destroy`.
+Trellis doesn't create servers (AGENTIC.md): `create`, `console` and
+`destroy` are gone, and so is `provider:` in `trellis.yml`.
 
-- Cloud-init installs `access.admins` keys for root, so the provider's key
-  never needs replacing.
-- Provider labels (project and environment) find the server again later.
-- `create` runs in order:
-  1. creates the server;
-  2. writes `host:` and `provider:` into `trellis.yml`;
-  3. waits for SSH;
-  4. applies, then installs waiting updates;
-  5. sets up DNS: it creates the records when the provider hosts the zone,
-     and prints them otherwise.
-- `destroy` asks you to type the environment's name.
+- `server reboot <env>`, over SSH: reboot, wait for the server, then show
+  its status.
+- The server contract as a docs page: the supported images, a minimum
+  size, root SSH with an `access.admins` key, ports 22, 80 and 443.
+- The first apply on a fresh server explains each way it can fail (an
+  unsupported OS, no root key, too little memory) and what to change.
+- `status` prints the DNS records to create when a domain doesn't point at
+  the server.
+
+*Done when* a server made by hand in a provider's dashboard goes from
+`host:` to a clean `status` with only `trellis apply`, and each broken
+contract item gives an error that says what to fix.
 
 ### Phase 7: Release
 
@@ -498,12 +503,13 @@ environment); a real push waits for setup-trellis-cli v2.
 - **Tests:**
   - **Unit tests** for the pure packages, which already exist.
   - **Command tests** with a fake Factory, checking stdout, JSON and exit
-    codes. They use the fake SSH from the remote tests, a fake provider
-    and a fake `gh`.
+    codes. They use the fake SSH from the remote tests and a fake `gh`.
   - **Golden tests** for every `--help`.
   - **End-to-end tests:** the fresh-VM scripts become `test/e2e/`, run
     nightly on a Linux runner with KVM across ubuntu-24.04, ubuntu-26.04
     and debian-13. That covers the open CI VM-matrix item.
+  - **Agent evals** in the same suite: an agent works through tasks
+    against a fresh VM, judged by Trellis's own checks (AGENTIC.md).
 - **JSON output is an API.** It has a version field and documentation, is
   golden-tested, and only breaks in major versions.
 - **Agent protocol.** Each new server request bumps the protocol (3 since
@@ -527,3 +533,6 @@ environment); a real push waits for setup-trellis-cli v2.
 5. **`trellis/known_hosts` in git (decided, built):** host keys aren't
    secret, and committing them gives everyone strict host key checking,
    not only CI.
+6. **Servers are created outside Trellis (decided).** Providers, DNS,
+   backups (for now) and preview environments are recipes for agents and
+   people; Trellis checks the result. See AGENTIC.md.
