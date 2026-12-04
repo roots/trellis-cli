@@ -19,9 +19,10 @@ func newPull(f *app.Factory) *cobra.Command {
 	var to string
 	var undo, allowMail bool
 	cmd := &cobra.Command{
-		Use:     "pull [from] [site]",
-		Short:   "Copy production's database to development (--undo goes back)",
-		GroupID: "content",
+		Use:         "pull [from] [site]",
+		Annotations: map[string]string{reports: "true"},
+		Short:       "Copy production's database to development (--undo goes back)",
+		GroupID:     "content",
 		Long: `Copies a site's database from one environment to another, changing its URLs
 to the other's domain: from production to development, unless you say.
 
@@ -118,7 +119,7 @@ those off in after.`,
 			if f.JSON {
 				return printJSON(f, r)
 			}
-			result(f, "Pulled %s from %s to %s: %s.", r.Site, r.From, r.To, copied(r.Tables, r.Bytes, r.URLs, r.Duration))
+			outcome(f, "Pulled %s from %s to %s: %s.", r.Site, r.From, r.To, copied(r.Tables, r.Bytes, r.URLs, r.Duration))
 			if len(r.Skipped) > 0 {
 				result(f, "Without the rows of: %s", strings.Join(r.Skipped, ", "))
 			}
@@ -174,7 +175,7 @@ func undoImport(cmd *cobra.Command, f *app.Factory, e *config.Environment, s con
 	if f.JSON {
 		return printJSON(f, u)
 	}
-	result(f, "%s on %s has the database from before the last pull or import again (%d tables). Undo again to return to it.", u.Site, u.Environment, u.Tables)
+	outcome(f, "%s on %s has the database from before the last pull or import again (%d tables). Undo again to return to it.", u.Site, u.Environment, u.Tables)
 	return nil
 }
 
@@ -228,7 +229,7 @@ func (c *copying) event(e engine.Event) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.clear()
-	fmt.Fprintln(c.f.IO.ErrOut, e.String())
+	event(c.f)(e)
 }
 
 // done clears the line, before a result or an error.

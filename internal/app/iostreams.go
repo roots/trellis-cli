@@ -29,6 +29,8 @@ type IOStreams struct {
 	in *bufio.Reader
 	// Interrupted is closed by Ctrl-C, which stops a prompt.
 	Interrupted <-chan struct{}
+	// Status tells the terminal what the command is doing.
+	Status Status
 }
 
 // System is the process's own streams.
@@ -40,6 +42,9 @@ func System() *IOStreams {
 	}
 	_, noColor := os.LookupEnv("NO_COLOR")
 	s.color = s.outTTY && !noColor && os.Getenv("TERM") != "dumb"
+	if s.errTTY && os.Getenv("TERM") != "dumb" {
+		s.Status.out = s.ErrOut
+	}
 	return s
 }
 
@@ -50,7 +55,12 @@ func Test() (s *IOStreams, in, out, errOut *bytes.Buffer) {
 }
 
 // SetTTY pretends the streams are (or aren't) a terminal, for tests.
-func (s *IOStreams) SetTTY(tty bool) { s.inTTY, s.outTTY, s.errTTY = tty, tty, tty }
+func (s *IOStreams) SetTTY(tty bool) {
+	s.inTTY, s.outTTY, s.errTTY = tty, tty, tty
+	if s.Status.out = nil; tty {
+		s.Status.out = s.ErrOut
+	}
+}
 
 // CanPrompt reports whether there's someone to ask: input and the prompt's
 // output are both a terminal.
@@ -75,6 +85,7 @@ func (s *IOStreams) ReadSecret(prompt string) (string, error) {
 	if !s.CanPrompt() || !ok {
 		return "", errors.New("a passphrase is needed, but there's no terminal to ask in (set TRELLIS_AGE_KEY or TRELLIS_AGE_KEY_FILE)")
 	}
+	defer s.Status.Blocked(needsAuth, prompt)()
 	fmt.Fprint(s.ErrOut, prompt+" ")
 	fd := int(f.Fd())
 	echoing, err := term.GetState(fd)

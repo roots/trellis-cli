@@ -2,10 +2,14 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
+	"strings"
+
+	"github.com/spf13/cobra"
 
 	"github.com/roots/trellis-cli/v2/internal/app"
 	"github.com/roots/trellis-cli/v2/internal/engine"
@@ -41,7 +45,39 @@ func printJSON(f *app.Factory, v any) error {
 
 // progress prints a line about what's happening to stderr.
 func progress(f *app.Factory, format string, args ...any) {
+	f.IO.Status.Working(fmt.Sprintf(format, args...))
 	fmt.Fprintf(f.IO.ErrOut, format+"\n", args...)
+}
+
+// outcome prints what a command did, which the terminal is told too once
+// the command is done.
+func outcome(f *app.Factory, format string, args ...any) {
+	f.IO.Status.Outcome = fmt.Sprintf(format, args...)
+	result(f, format, args...)
+}
+
+// reports marks a command that tells the terminal what it's doing while it
+// runs: those people wait for.
+const reports = "reports"
+
+// startStatus begins telling the terminal what cmd does.
+func startStatus(f *app.Factory, cmd *cobra.Command, args []string) {
+	if cmd.Annotations[reports] != "" {
+		f.IO.Status.Start(strings.Join(append([]string{cmd.CommandPath()}, args...), " "))
+	}
+}
+
+// endStatus tells the terminal how the command ended. It's the last thing
+// a command does.
+func endStatus(ctx context.Context, f *app.Factory, err error) {
+	switch {
+	case ctx.Err() != nil || errors.Is(err, app.ErrCancelled):
+		f.IO.Status.Stopped()
+	case err != nil:
+		f.IO.Status.Failed(err.Error())
+	default:
+		f.IO.Status.Done()
+	}
 }
 
 // result prints a result line for people to stdout.
@@ -51,7 +87,10 @@ func result(f *app.Factory, format string, args ...any) {
 
 // event prints a step on a server as it happens.
 func event(f *app.Factory) func(engine.Event) {
-	return func(e engine.Event) { fmt.Fprintln(f.IO.ErrOut, e.String()) }
+	return func(e engine.Event) {
+		f.IO.Status.Working(e.Op + " " + e.Target)
+		fmt.Fprintln(f.IO.ErrOut, e.String())
+	}
 }
 
 // passExit makes a remote command's failure trellis's own exit status,

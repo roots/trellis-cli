@@ -12,9 +12,10 @@ import (
 func newUp(f *app.Factory) *cobra.Command {
 	var opts ops.UpOptions
 	cmd := &cobra.Command{
-		Use:     "up",
-		Short:   "Start the development VM and make it match trellis.yml",
-		GroupID: "develop",
+		Use:         "up",
+		Annotations: map[string]string{reports: "true"},
+		Short:       "Start the development VM and make it match trellis.yml",
+		GroupID:     "develop",
 		Long: `Starts the development VM, creating it the first time, with each site's
 files mounted where the server serves them from: edits show up at once.
 
@@ -43,7 +44,7 @@ here or with trellis exec development.`,
 			if res.Applied != nil {
 				result(f, "Applied trellis.yml to %s (generation %d).", res.VM, res.Applied.Generation)
 			}
-			result(f, "The development VM %s is up at %s:", res.VM, res.IP)
+			outcome(f, "The development VM %s is up at %s:", res.VM, res.IP)
 			for _, s := range res.Sites {
 				result(f, "  %s", s.URL)
 			}
@@ -63,9 +64,10 @@ here or with trellis exec development.`,
 func newDown(f *app.Factory) *cobra.Command {
 	var del bool
 	cmd := &cobra.Command{
-		Use:     "down",
-		Short:   "Stop the development VM (--delete removes it)",
-		GroupID: "develop",
+		Use:         "down",
+		Annotations: map[string]string{reports: "true"},
+		Short:       "Stop the development VM (--delete removes it)",
+		GroupID:     "develop",
 		Long: `Stops the development VM. Its database and everything else on it stay for
 the next trellis up. With --delete, the VM is deleted, with its database,
 and its /etc/hosts entries are removed.`,
@@ -90,13 +92,13 @@ and its /etc/hosts entries are removed.`,
 			}
 			switch {
 			case !res.Existed:
-				result(f, "There's no development VM (%s).", res.VM)
+				outcome(f, "There's no development VM (%s).", res.VM)
 			case res.Deleted:
-				result(f, "Deleted %s.", res.VM)
+				outcome(f, "Deleted %s.", res.VM)
 			case res.Stopped:
-				result(f, "Stopped %s. `trellis up` starts it again.", res.VM)
+				outcome(f, "Stopped %s. `trellis up` starts it again.", res.VM)
 			default:
-				result(f, "%s isn't running.", res.VM)
+				outcome(f, "%s isn't running.", res.VM)
 			}
 			return nil
 		},

@@ -27,6 +27,7 @@ what would change. Nothing changes on servers.`,
 	}
 	if apply {
 		cmd.Use = "apply <env>..."
+		cmd.Annotations = map[string]string{reports: "true"}
 		cmd.Short = "Change servers to match trellis.yml (shows the plan, asks first)"
 		cmd.Long = `Shows the plan for each environment, asks once, then applies them in the
 order given, stopping at the first failure. Only the plan you approved is
@@ -71,6 +72,7 @@ applied: if a server changed in between, apply refuses.`
 			return err
 		}
 		var last *ops.Target
+		show := event(f)
 		applied, err := ops.Apply(cmd.Context(), f, targets, ops.ApplyProgress{
 			Step: func(format string, args ...any) { progress(f, format, args...) },
 			Event: func(t *ops.Target, e engine.Event) {
@@ -78,7 +80,7 @@ applied: if a server changed in between, apply refuses.`
 					progress(f, "%s", t.Server)
 					last = t
 				}
-				fmt.Fprintln(f.IO.ErrOut, e.String())
+				show(e)
 			},
 		})
 		if f.JSON {
@@ -88,7 +90,7 @@ applied: if a server changed in between, apply refuses.`
 			return err
 		}
 		for _, a := range applied {
-			result(f, "Applied %s: generation %d on %s.", a.Environment, a.Generation, a.Server)
+			outcome(f, "Applied %s: generation %d on %s.", a.Environment, a.Generation, a.Server)
 			if len(a.Upgradable) > 0 {
 				result(f, "%d packages have updates waiting. Install them now with `trellis server update %s` (otherwise automatic updates start around 6:00 server time).", len(a.Upgradable), a.Environment)
 			}
@@ -117,7 +119,7 @@ func printPlans(f *app.Factory, targets []*ops.Target, next []string) error {
 	}
 	switch {
 	case changes == 0:
-		result(f, "No changes: servers match trellis.yml.")
+		outcome(f, "No changes: servers match trellis.yml.")
 	case next != nil:
 		result(f, "Run `trellis apply %s` to make these changes.", strings.Join(next, " "))
 	}

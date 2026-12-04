@@ -47,6 +47,13 @@ nothing. Environments may now be declared before their servers exist
 Phase 4 is built: `pull`, `db export` and `db import`, with `--undo`. There's
 no `sync`, and uploads aren't copied.
 
+Commands people wait for (`up`, `down`, `new`, `init`, `apply`, `deploy`,
+`rollback`, `pull`, `db export`, `db import`, `server update`) tell the
+terminal what they're doing with the Program Status Protocol (OSC 7501):
+working and on what, blocked and what it asks, done or failed and how. Rex
+shows it on tabs and in notifications; other terminals ignore it. It goes to
+stderr, only at a terminal.
+
 Site types other than WordPress are in STACKS.md.
 
 ## Starting assumptions
@@ -124,6 +131,8 @@ The engineering rules:
    - Results go to stdout.
    - Progress, spinners and prompts go to stderr.
    - It detects the terminal and honours `--no-color` and `NO_COLOR`.
+   - Long commands report their status to the terminal (`app.Status`), fed by
+     the same progress lines, prompts and outcomes.
    - `--json` prints one document.
 4. **One error model.** A `UserError` carries a message and a fix. The exit
    codes are documented:

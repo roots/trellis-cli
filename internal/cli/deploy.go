@@ -13,9 +13,10 @@ import (
 func newDeploy(f *app.Factory) *cobra.Command {
 	var ref string
 	cmd := &cobra.Command{
-		Use:     "deploy <env> [site]",
-		Short:   "Build the site's branch and release it (--ref for another commit)",
-		GroupID: "ship",
+		Use:         "deploy <env> [site]",
+		Annotations: map[string]string{reports: "true"},
+		Short:       "Build the site's branch and release it (--ref for another commit)",
+		GroupID:     "ship",
 		Long: `Builds a site and releases it on an environment's server.
 
   1. Picks the commit: the site's branch as it is on its remote. In CI, the
@@ -66,7 +67,7 @@ Arguments
 			if f.JSON {
 				return printJSON(f, d)
 			}
-			result(f, "Deployed %s to %s: release %s (%s).", d.Site, d.Environment, d.Release, d.Duration.Round(100*time.Millisecond))
+			outcome(f, "Deployed %s to %s: release %s (%s).", d.Site, d.Environment, d.Release, d.Duration.Round(100*time.Millisecond))
 			result(f, "Undo with: trellis rollback %s", rollbackArgs(e.Name, s.Name, len(e.Sites)))
 			return nil
 		},
@@ -77,9 +78,10 @@ Arguments
 
 func newRollback(f *app.Factory) *cobra.Command {
 	return &cobra.Command{
-		Use:     "rollback <env> [site]",
-		Short:   "Switch back to the previous release",
-		GroupID: "ship",
+		Use:         "rollback <env> [site]",
+		Annotations: map[string]string{reports: "true"},
+		Short:       "Switch back to the previous release",
+		GroupID:     "ship",
 		Long: `Switches the site back to the release before the current one, and reloads
 or restarts what a deploy would. It logs in as web, like deploys.`,
 		Example:           examples("trellis rollback production"),
@@ -101,7 +103,7 @@ or restarts what a deploy would. It logs in as web, like deploys.`,
 			if f.JSON {
 				return printJSON(f, r)
 			}
-			result(f, "Rolled back %s on %s: %s → %s.", r.Site, r.Environment, r.From, r.To)
+			outcome(f, "Rolled back %s on %s: %s → %s.", r.Site, r.Environment, r.From, r.To)
 			return nil
 		},
 	}

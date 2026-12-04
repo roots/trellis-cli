@@ -17,7 +17,7 @@ func newDBExport(f *app.Factory) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "export <env> [site]",
 		Short:       "Write a site's database to stdout, to keep or to import elsewhere",
-		Annotations: map[string]string{listIn: "content"},
+		Annotations: map[string]string{listIn: "content", reports: "true"},
 		Long: `Writes the site's database to stdout, as it is at one moment, without
 holding up the site. It's SQL compressed with zstd, which trellis db import
 and zstd -d read; --plain leaves it uncompressed, for other tools.
@@ -43,7 +43,9 @@ another environment changes them.`,
 			if err != nil {
 				return app.Errorf("%w", err).WithHint("what was written isn't the whole database")
 			}
-			progress(f, "Exported %s from %s: %d tables, %s.", r.Site, r.Environment, r.Tables, size(r.Bytes))
+			// To stderr: the result is the database.
+			f.IO.Status.Outcome = fmt.Sprintf("Exported %s from %s: %d tables, %s.", r.Site, r.Environment, r.Tables, size(r.Bytes))
+			progress(f, "%s", f.IO.Status.Outcome)
 			return nil
 		},
 	}
@@ -57,7 +59,7 @@ func newDBImport(f *app.Factory) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "import <env> [site] <file>",
 		Short:       "Replace a site's database with a dump (--undo goes back)",
-		Annotations: map[string]string{listIn: "content"},
+		Annotations: map[string]string{listIn: "content", reports: "true"},
 		Long: `Replaces the site's database with a dump: one that trellis db export wrote, or
 any other SQL dump. It may be compressed with zstd or gzip; - reads stdin.
 
@@ -123,7 +125,7 @@ host. For a fresh copy of production elsewhere, use trellis pull.`,
 			if f.JSON {
 				return printJSON(f, r)
 			}
-			result(f, "Imported %s on %s: %s.", r.Site, r.Environment, copied(r.Tables, r.Bytes, r.URLs, r.Duration))
+			outcome(f, "Imported %s on %s: %s.", r.Site, r.Environment, copied(r.Tables, r.Bytes, r.URLs, r.Duration))
 			if r.Undo {
 				result(f, "Undo with: trellis db import %s --undo", rollbackArgs(e.Name, s.Name, len(e.Sites)))
 			}

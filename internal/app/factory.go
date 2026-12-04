@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -107,7 +108,18 @@ func (f *Factory) Lima() devvm.Lima { return devvm.Lima{Exec: f.Exec, Out: f.IO.
 
 // Hosts edits /etc/hosts (through sudo, which may ask for a password).
 func (f *Factory) Hosts() devvm.Hosts {
-	return devvm.Hosts{Path: f.HostsFile, Exec: f.Exec, In: f.IO.In, Out: f.IO.ErrOut}
+	return devvm.Hosts{Path: f.HostsFile, Exec: sudoExec{f.Exec, f.IO}, In: f.IO.In, Out: f.IO.ErrOut}
+}
+
+// sudoExec runs processes through sudo, which may wait for a password.
+type sudoExec struct {
+	remote.Exec
+	io *IOStreams
+}
+
+func (e sudoExec) Run(ctx context.Context, argv []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	defer e.io.Status.Blocked(needsAuth, "sudo may ask for your password")()
+	return e.Exec.Run(ctx, argv, stdin, stdout, stderr)
 }
 
 // DevVM is development's VM: --lima, or the project's own (trellis up).
@@ -155,7 +167,7 @@ func (f *Factory) Truster() devca.Truster {
 	if f.CATrust != nil {
 		return f.CATrust
 	}
-	return devca.Keychain{Exec: f.Exec, In: f.IO.In, Out: f.IO.ErrOut, Now: f.Now}
+	return devca.Keychain{Exec: sudoExec{f.Exec, f.IO}, In: f.IO.In, Out: f.IO.ErrOut, Now: f.Now}
 }
 
 // devCerts signs development's self-signed sites' certificates with the

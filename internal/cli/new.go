@@ -35,9 +35,10 @@ const trellisFiles = `  trellis.yml     the site in development, staging and pro
 func newNew(f *app.Factory) *cobra.Command {
 	var flags projectFlags
 	cmd := &cobra.Command{
-		Use:     "new <name>",
-		Short:   "Create a Bedrock site with Trellis in its trellis/ directory",
-		GroupID: "develop",
+		Use:         "new <name>",
+		Annotations: map[string]string{reports: "true"},
+		Short:       "Create a Bedrock site with Trellis in its trellis/ directory",
+		GroupID:     "develop",
 		Long: `Creates the directory <name> from Bedrock's latest release, as a git
 repository, with Trellis in its trellis/ directory:
 
@@ -72,7 +73,7 @@ trellis.yml once they have servers.`,
 			if f.JSON {
 				return printJSON(f, res)
 			}
-			result(f, "Created %s from Bedrock %s, with Trellis in %s.", args[0], res.Bedrock, filepath.Join(args[0], config.Dir)+"/")
+			outcome(f, "Created %s from Bedrock %s, with Trellis in %s.", args[0], res.Bedrock, filepath.Join(args[0], config.Dir)+"/")
 			printProject(f, res)
 			next := "cd " + args[0] + " && trellis up"
 			if args[0] == "." {
@@ -89,9 +90,10 @@ trellis.yml once they have servers.`,
 func newInit(f *app.Factory) *cobra.Command {
 	var flags projectFlags
 	cmd := &cobra.Command{
-		Use:     "init",
-		Short:   "Add Trellis to the Bedrock site in this directory",
-		GroupID: "develop",
+		Use:         "init",
+		Annotations: map[string]string{reports: "true"},
+		Short:       "Add Trellis to the Bedrock site in this directory",
+		GroupID:     "develop",
 		Long: `Adds Trellis to the Bedrock site in this directory (or -C <dir>), in its
 trellis/ directory:
 
@@ -118,7 +120,7 @@ Deploys build the site's current branch.`,
 			if f.JSON {
 				return printJSON(f, res)
 			}
-			result(f, "Added Trellis to %s, in its %s directory.", filepath.Base(dir), config.Dir+"/")
+			outcome(f, "Added Trellis to %s, in its %s directory.", filepath.Base(dir), config.Dir+"/")
 			printProject(f, res)
 			if res.Git == ops.GitNone {
 				f.Warn("%s isn't in a git repository: deploys build the site from one", dir)

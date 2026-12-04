@@ -17,8 +17,9 @@ func newServer(f *app.Factory) *cobra.Command {
 		Annotations: map[string]string{expand: "true"},
 	}
 	cmd.AddCommand(&cobra.Command{
-		Use:   "update <env>",
-		Short: "Install waiting package updates now",
+		Use:         "update <env>",
+		Annotations: map[string]string{reports: "true"},
+		Short:       "Install waiting package updates now",
 		Long: `Installs the package updates waiting on the environment's server now, as
 the nightly automatic updates would (and whatever auto_updates allows).`,
 		Example:           examples("trellis server update production"),
@@ -34,9 +35,9 @@ the nightly automatic updates would (and whatever auto_updates allows).`,
 			}
 			switch n := len(u.Upgraded); n {
 			case 0:
-				result(f, "%s is up to date.", u.Server)
+				outcome(f, "%s is up to date.", u.Server)
 			default:
-				result(f, "Updated %d packages on %s: %s.", n, u.Server, strings.Join(u.Upgraded, ", "))
+				outcome(f, "Updated %d packages on %s: %s.", n, u.Server, strings.Join(u.Upgraded, ", "))
 			}
 			if len(u.Waiting) > 0 {
 				result(f, "Still waiting (pinned, held, or not allowed by auto_updates): %s.", strings.Join(u.Waiting, ", "))

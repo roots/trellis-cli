@@ -35,6 +35,7 @@ func Execute(f *app.Factory, args []string) int {
 	if err != nil && !app.Silent(err) {
 		printError(f, err)
 	}
+	endStatus(ctx, f, err)
 	return app.ExitCode(err)
 }
 
@@ -48,10 +49,11 @@ func NewRoot(f *app.Factory) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE:          rootStatus(f),
-		PersistentPreRun: func(*cobra.Command, []string) {
+		PersistentPreRun: func(cmd *cobra.Command, args []string) {
 			if noColor {
 				f.IO.DisableColor()
 			}
+			startStatus(f, cmd, args)
 		},
 	}
 	root.SetIn(f.IO.In)
