@@ -712,3 +712,30 @@ func (a *accessEdit) planRemoveKey(f *app.Factory, all []string, who string, env
 	}
 	return nil, nil
 }
+
+// planDeployKey makes name's key file hold only key, which replaces any key
+// it had, and gives it the deploy role in env: CI's key (trellis ci github).
+func planDeployKey(f *app.Factory, p *project.Project, name, key, env string) (*AccessChange, error) {
+	a, err := newAccessEdit(p)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.scope([]string{env}); err != nil {
+		return nil, err
+	}
+	ref, path := access.FileRef(name), access.FilePath(name)
+	c := newAccessChange(name, ref)
+	c.Role = RoleDeploy
+	old, _ := fs.ReadFile(p.FS(), path)
+	for _, line := range strings.Split(string(old), "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			c.RemovedKeys = append(c.RemovedKeys, publicKey(line))
+		}
+	}
+	c.AddedKeys = []PublicKey{publicKey(key)}
+	a.files[path] = []byte(key + "\n")
+	if err := a.grant(ref, RoleDeploy, []string{env}); err != nil {
+		return nil, err
+	}
+	return c, a.finish(c, f.Keys())
+}

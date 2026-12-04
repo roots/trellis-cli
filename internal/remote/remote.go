@@ -118,6 +118,9 @@ func (t Target) String() string { return t.User + "@" + t.Host }
 type SSH struct {
 	Exec    Exec
 	Options []string // extra -o options
+	// ControlPath is where shared connections' sockets go (default
+	// ~/.ssh/trellis-%C).
+	ControlPath string
 	// Own gives each command a connection of its own instead of the
 	// shared one: for commands that run until stopped (logs -f), whose
 	// end a shared connection doesn't reliably pass on to the server.
@@ -142,7 +145,11 @@ func NewSSH() *SSH { return &SSH{Exec: OSExec{}} }
 // connection whose server went away (a hard reboot) within 30 seconds; ssh
 // opens a new one when the old one is gone.
 func (s *SSH) Argv(t Target, remote string) []string {
-	mux := []string{"-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/trellis-%C", "-o", "ControlPersist=10m"}
+	control := s.ControlPath
+	if control == "" {
+		control = "~/.ssh/trellis-%C"
+	}
+	mux := []string{"-o", "ControlMaster=auto", "-o", "ControlPath=" + control, "-o", "ControlPersist=10m"}
 	if s.Own {
 		mux = []string{"-o", "ControlMaster=no", "-o", "ControlPath=none"}
 	}
@@ -196,12 +203,36 @@ func (s *SSH) Connect(ctx context.Context, host string, port int, user string) (
 			hint = "root logs in with an access.admins key (on a fresh server, the key your provider installed); " + hint
 		}
 		if strings.Contains(err.Error(), "Host key verification failed") {
-			hint = "the server's host key isn't in known_hosts (CI checks host keys strictly): add it, e.g. from `ssh-keyscan -t ed25519 " + host + "`, verified against the server"
+			hint = "ssh doesn't know the server's host key, or it changed. CI trusts only the keys in trellis/known_hosts, which `trellis ci github` adds; check a changed key against the server before trusting it"
 		}
 		return Target{}, fmt.Errorf("can't log in to %s as %s (%s):\n%w", host, user, hint, err)
 	}
 	t.node = n
 	return t, nil
+}
+
+// hostKeysScript prints the server's public host keys, the ones its sshd
+// offers.
+const hostKeysScript = `for f in /etc/ssh/ssh_host_ed25519_key.pub /etc/ssh/ssh_host_ecdsa_key.pub /etc/ssh/ssh_host_rsa_key.pub; do [ -r "$f" ] && cat "$f"; done; true`
+
+// HostKeys reads t's public host keys over a connection, whose key ssh
+// has checked (or trusted the first time): so they're the server's own, not
+// whatever answers a scan.
+func (s *SSH) HostKeys(ctx context.Context, t Target) ([]string, error) {
+	out, err := s.output(ctx, t, hostKeysScript)
+	if err != nil {
+		return nil, err
+	}
+	var keys []string
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			keys = append(keys, l)
+		}
+	}
+	if len(keys) == 0 {
+		return nil, fmt.Errorf("%s has no host keys in /etc/ssh", t)
+	}
+	return keys, nil
 }
 
 // Arch returns the node's GOARCH.

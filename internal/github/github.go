@@ -1,5 +1,6 @@
-// Package github downloads GitHub releases: trellis new starts a site from
-// Bedrock's latest one.
+// Package github talks to GitHub: it downloads releases (trellis new starts
+// a site from Bedrock's latest one), and sets up Actions deploys through the
+// GitHub CLI (trellis ci github).
 package github
 
 import (

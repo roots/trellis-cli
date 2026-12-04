@@ -140,6 +140,9 @@ func (Stack) Secrets(s config.Site) []secrets.Generated {
 // Build is Bedrock's: Composer.
 func (Stack) Build(config.Site) stack.Build { return php.Build("Bedrock") }
 
+// CI builds with the server's PHP and Composer.
+func (Stack) CI(e *config.Environment, _ config.Site) stack.CISetup { return php.CI(e) }
+
 // Release checks PHP's platform before the switch, updates the database
 // (unless deploy.update_db is false) and clears WordPress's theme cache
 // after it, then reloads PHP-FPM.

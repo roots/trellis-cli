@@ -1,0 +1,35 @@
+Usage: trellis ci github <env> [site] [options]
+
+Sets up GitHub Actions to deploy a site to an environment:
+
+  1. Makes a deploy key, which can only log in as web, and puts its public
+     half in keys/ci-<env>.pub with deploy access to the environment.
+  2. Adds the server's host keys to known_hosts, beside trellis.yml. They're
+     read over your own connection, and CI trusts no others.
+  3. Keeps the private key in a secret of the GitHub environment <env>,
+     which only the site's branch can deploy to (--any-branch: any branch).
+     It goes straight to GitHub and isn't kept anywhere else.
+  4. Writes .github/workflows/deploy-<env>.yml, which deploys when someone
+     runs it, or also on every push to the branch (--push; in a terminal, it
+     asks). A workflow that's there already is kept as it is.
+
+Then trellis apply <env> lets the key in, and you commit and push. Running
+it again replaces the key.
+
+It needs the GitHub CLI (gh), logged in. Private repositories on GitHub Free
+have no environment secrets: --repo-secret uses a repository secret, which
+workflows on any branch can read.
+
+Arguments
+  env    an environment in trellis.yml
+  site   needed when the environment has more than one site
+
+Options
+      --any-branch        Let workflow runs on any branch deploy, not only the site's
+      --push              Also deploy every push to the site's branch
+      --repo OWNER/REPO   Set up OWNER/REPO instead of the site's repository
+      --repo-secret       Keep the key in a repository secret (private repositories on GitHub Free)
+
+Examples
+  trellis ci github production
+  trellis ci github staging --push --any-branch

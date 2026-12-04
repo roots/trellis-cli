@@ -2,20 +2,26 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/roots/trellis-cli/v2/internal/compile"
 	"github.com/roots/trellis-cli/v2/internal/config"
 	"github.com/roots/trellis-cli/v2/internal/devca"
 	"github.com/roots/trellis-cli/v2/internal/devvm"
 	"github.com/roots/trellis-cli/v2/internal/github"
+	"github.com/roots/trellis-cli/v2/internal/knownhosts"
 	"github.com/roots/trellis-cli/v2/internal/lock"
 	"github.com/roots/trellis-cli/v2/internal/probe"
 	"github.com/roots/trellis-cli/v2/internal/project"
@@ -48,6 +54,8 @@ type Factory struct {
 	GOOS string
 	// GitHub downloads releases (trellis new starts from Bedrock's).
 	GitHub github.Client
+	// GH is the GitHub CLI, logged in as you (trellis ci github).
+	GH github.CLI
 	// KeyFetcher fetches GitHub users' keys (access add, new).
 	KeyFetcher github.KeyFetcher
 	// Tools resolves what trellis.lock pins: Composer and wp-cli.
@@ -64,6 +72,19 @@ type Factory struct {
 	// limaVMs are VMs this run already looked up (trellis up), so its
 	// sessions don't ask limactl again.
 	limaVMs map[string]remote.LimaVM
+	// sshKey is the file holding $TRELLIS_SSH_KEY, sshKeyID a short hash
+	// of the key, and cleanup removes the file.
+	sshKey, sshKeyID string
+	cleanup          []func()
+}
+
+// Close removes what the run left behind: the file holding
+// $TRELLIS_SSH_KEY.
+func (f *Factory) Close() {
+	for _, c := range f.cleanup {
+		c()
+	}
+	f.cleanup = nil
 }
 
 // KnowLimaVM records how to reach the Lima VM name, for this run's
@@ -97,6 +118,7 @@ func New(version string) *Factory {
 		HostsFile:  "/etc/hosts",
 		GOOS:       runtime.GOOS,
 		GitHub:     github.Client{UserAgent: "trellis-cli/" + version},
+		GH:         github.GH{Exec: remote.OSExec{}},
 		KeyFetcher: github.HTTPKeyFetcher{},
 		Tools:      lock.HTTPToolResolver{},
 		Net:        probe.System{UserAgent: "trellis-cli/" + version},
@@ -290,7 +312,25 @@ func (f *Factory) Endpoint(ctx context.Context, env *config.Environment, role Ro
 	}
 	ssh := remote.NewSSH()
 	ssh.Exec = f.Exec
-	ssh.Options = append([]string{remote.HostKeyChecking(f.CI())}, f.Conn.SSHOptions...)
+	opts := []string{remote.HostKeyChecking(f.CI())}
+	if p, err := f.Project(); err == nil {
+		if path := filepath.Join(p.Root, knownhosts.FileName); isFile(path) && knownhosts.Option(path) != "" {
+			opts = append(opts, knownhosts.Option(path))
+		}
+	}
+	key, err := f.sshKeyFile()
+	if err != nil {
+		return nil, err
+	}
+	if key != "" {
+		// Its own shared connections: not one your own key opened.
+		opts = append(opts, `IdentityFile="`+key+`"`, "IdentitiesOnly=yes")
+		ssh.ControlPath = "~/.ssh/trellis-" + f.sshKeyID + "-%C"
+	}
+	ssh.Options = append(opts, f.Conn.SSHOptions...)
+	if _, real := f.Exec.(remote.OSExec); real {
+		ensureSSHDir()
+	}
 	host, port := f.Conn.Host, 0
 	lima := f.Conn.Lima
 	if lima == "" && host == "" && env.Host == "" && env.Name == config.DevelopmentEnv {
@@ -324,6 +364,40 @@ func (f *Factory) Endpoint(ctx context.Context, env *config.Environment, role Ro
 		port = env.Port
 	}
 	return &Endpoint{SSH: ssh, Target: remote.Target{Host: host, Port: port, User: user, RunAs: runAs}, VM: lima != ""}, nil
+}
+
+// sshKeyFile writes $TRELLIS_SSH_KEY, a private key (CI's deploy key, from a
+// secret), to a file only you can read, once a run, and returns its path:
+// "" without one. Close removes it.
+func (f *Factory) sshKeyFile() (string, error) {
+	key := strings.TrimSpace(f.Getenv("TRELLIS_SSH_KEY"))
+	if key == "" || f.sshKey != "" {
+		return f.sshKey, nil
+	}
+	if _, err := ssh.ParseRawPrivateKey([]byte(key)); err != nil {
+		return "", &Error{Message: "TRELLIS_SSH_KEY isn't a private SSH key without a passphrase: " + err.Error(),
+			Hint: "set it to the whole key file, from -----BEGIN to -----END (trellis ci github sets it in GitHub)", Err: err}
+	}
+	sum := sha256.Sum256([]byte(key))
+	dir, err := os.MkdirTemp("", "trellis-key-")
+	if err != nil {
+		return "", err
+	}
+	f.cleanup = append(f.cleanup, func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "id")
+	if err := os.WriteFile(path, []byte(key+"\n"), 0o600); err != nil {
+		return "", err
+	}
+	f.sshKey, f.sshKeyID = path, hex.EncodeToString(sum[:4])
+	return path, nil
+}
+
+// ensureSSHDir makes ~/.ssh, where ssh shares connections, when it's missing
+// (a fresh CI runner): ssh fails without it.
+func ensureSSHDir() {
+	if home, err := os.UserHomeDir(); err == nil {
+		_ = os.MkdirAll(filepath.Join(home, ".ssh"), 0o700)
+	}
 }
 
 // Session connects to env's server as role, honouring Conn, and makes sure

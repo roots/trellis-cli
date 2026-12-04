@@ -30,7 +30,8 @@ If anything fails before the switch, the site is unchanged. To undo a
 release: trellis rollback <env>.
 
 Deploys log in as web (as access.admins and access.deploy can) and read no
-secrets, so a deploy key is all CI needs.
+secrets, so a deploy key is all CI needs: $TRELLIS_SSH_KEY holds it (trellis
+ci github sets that up).
 
 Arguments
   env    an environment in trellis.yml

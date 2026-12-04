@@ -29,6 +29,7 @@ func Execute(f *app.Factory, args []string) int {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	f.IO.Interrupted = ctx.Done()
+	defer f.Close()
 	root := NewRoot(f)
 	root.SetArgs(args)
 	err := root.ExecuteContext(ctx)
@@ -88,7 +89,7 @@ func NewRoot(f *app.Factory) *cobra.Command {
 		newPull(f),
 		newStatus(f), newDeploy(f), newRollback(f), newPlan(f, false), newPlan(f, true),
 		newServer(f),
-		newCheck(f), newShow(f), newAccess(f), newSecrets(f), newLock(f), newEject(f),
+		newCheck(f), newShow(f), newAccess(f), newSecrets(f), newCI(f), newLock(f), newEject(f),
 	)
 	setHelp(root)
 	return root

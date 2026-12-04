@@ -1,0 +1,38 @@
+# Deploys production with Trellis. Run it from the Actions tab, or with:
+#   gh workflow run deploy-production.yml
+# Written by `trellis ci github production`; it's yours to change.
+name: Deploy production
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy to production at a time: a new one waits for the one running.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: "https://example.com"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          tools: composer
+      - uses: roots/setup-trellis-cli@v2
+      - name: Deploy
+        run: trellis deploy production
+        env:
+          TRELLIS_SSH_KEY: ${{ secrets.TRELLIS_SSH_KEY }}
+          # Credentials for private Composer packages.
+          COMPOSER_AUTH: ${{ secrets.COMPOSER_AUTH }}

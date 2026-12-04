@@ -174,7 +174,7 @@ The engineering rules:
    | `Importer` | `pull`/`db import`: what a replaced database needs |
    | `LogSources` | `logs` |
    | `Detector` | `init` |
-   | `Workflow` | `ci github` |
+   | `CI` | `ci github`: the build's tools and secrets |
 
    When a stack doesn't implement one, the command does the generic part
    (for example, `logs` shows nginx) or says why it can't.
@@ -418,21 +418,45 @@ Uploads aren't copied, as in 1.x. Left for later if people want it: nginx
 falling back to production for missing uploads in development, or copying
 the missing ones.
 
-### Phase 5: CI (small to medium)
+### Phase 5: CI (built)
 
-`ci github`:
+`trellis ci github <env> [site]` shows what it'll set up, asks, then:
 
-- generates the deploy key;
-- commits host keys to `trellis/known_hosts`;
-- sets the secret with `gh` after asking;
-- writes the workflow, which comes from the stack's `Workflow`: PHP and
-  Composer for WordPress, a build step to fill in for `static` and
-  `service`;
-- reminds you to apply.
+- **The deploy key.** An ed25519 key made in memory. Its public half goes in
+  `keys/ci-<env>.pub` with the deploy role in that environment; the private
+  half goes only to GitHub. Running it again replaces the key.
+- **Host keys.** The server's, read over your own (checked) connection, go
+  in `known_hosts` beside trellis.yml. ssh reads that file as a global known
+  hosts file, so every connection checks them, and CI trusts no others.
+- **The secret.** `TRELLIS_SSH_KEY` in the GitHub environment named after the
+  Trellis one, which only the site's branch may deploy to (`--any-branch`
+  lifts that). Private repositories on GitHub Free have no environment
+  secrets: `--repo-secret` stores `TRELLIS_SSH_KEY_<ENV>` on the repository
+  instead, an explicit choice with nothing detected. All through `gh`.
+- **The workflow.** `.github/workflows/deploy-<env>.yml` (with the site's
+  name when the environment has several), written once and the project's
+  own after that. It always runs by hand (`workflow_dispatch`); `--push`
+  also deploys every push to the site's branch, and in a terminal it asks.
+  One deploy per environment at a time. The stack's `CI` adds the build's
+  tools (WordPress: the server's PHP and Composer) and secrets
+  (`COMPOSER_AUTH`, empty unless you set it).
+- **Next steps:** apply (lets the key in), commit, push.
 
-setup-trellis-cli needs a v2 that installs 2.x without Python or Ansible.
+Trellis reads `TRELLIS_SSH_KEY` itself (into a file only you can read,
+removed at exit, with shared connections of its own), so no third-party
+action sees the key. A missing `~/.ssh` (a fresh runner) is created, since
+ssh's shared connections live there.
 
-*Done when* a push deploys from GitHub Actions with a single secret.
+Not done: `apply` from CI (root and the secrets), OIDC logins without a
+stored key (e.g. opkssh: extra software on every server), a GitHub deploy
+key (checkout has the code already).
+
+setup-trellis-cli needs a v2 that installs 2.x without Python or Ansible:
+the workflow uses `roots/setup-trellis-cli@v2`.
+
+*Done when* a push deploys from GitHub Actions with a single secret. Tested
+against a VM with a fake `gh` (strict host keys, the key from the
+environment); a real push waits for setup-trellis-cli v2.
 
 ### Phase 6: Servers (medium)
 
@@ -488,5 +512,6 @@ setup-trellis-cli needs a v2 that installs 2.x without Python or Ansible.
    first `up` runs `composer install` in the VM, as web, after the apply:
    your machine needs neither PHP nor Composer, and the server's PHP checks
    the platform. People who'd rather run Composer locally still can.
-5. **`trellis/known_hosts` in git:** host keys aren't secret, and
-   committing them gives everyone strict host key checking, not only CI.
+5. **`trellis/known_hosts` in git (decided, built):** host keys aren't
+   secret, and committing them gives everyone strict host key checking,
+   not only CI.

@@ -34,6 +34,7 @@ Project
   show <env>                    Show everything Trellis will put on an environment's server
   access <cmd>                  list, add or remove who can log in, deploy and decrypt secrets
   secrets <cmd> [env]           init, edit, set, get or keygen an environment's encrypted secrets
+  ci <cmd>                      Set up deploys from CI (GitHub Actions)
   lock                          Update the versions pinned in trellis.lock
   eject <template>              Copy a built-in config template into the project to customize it
 

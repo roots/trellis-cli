@@ -147,7 +147,7 @@ func TestConnectErrors(t *testing.T) {
 		t.Errorf("root login refused: %v", err)
 	}
 	f.UnknownHostKey = true
-	if _, err := s.Connect(ctx, "h", 22, "web"); err == nil || !strings.Contains(err.Error(), "known_hosts") || !strings.Contains(err.Error(), "ssh-keyscan -t ed25519 h") {
+	if _, err := s.Connect(ctx, "h", 22, "web"); err == nil || !strings.Contains(err.Error(), "known_hosts") || !strings.Contains(err.Error(), "trellis ci github") {
 		t.Errorf("unknown host key: %v", err)
 	}
 	if remote.HostKeyChecking(true) != "StrictHostKeyChecking=yes" || remote.HostKeyChecking(false) != "StrictHostKeyChecking=accept-new" {

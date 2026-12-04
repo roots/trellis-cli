@@ -170,6 +170,20 @@ func Build(source string) stack.Build {
 	}
 }
 
+// CI sets up the server's PHP version and Composer for builds in CI, so
+// they run Composer (and its plugins) as the server would. COMPOSER_AUTH
+// carries the credentials of private packages; Composer ignores it empty.
+func CI(e *config.Environment) stack.CISetup {
+	return stack.CISetup{
+		Steps: []stack.CIStep{{
+			Name: "Set up PHP " + Version(e),
+			Uses: "shivammathur/setup-php@v2",
+			With: [][2]string{{"php-version", Version(e)}, {"tools", "composer"}, {"coverage", "none"}},
+		}},
+		Env: []stack.CIEnv{{Name: "COMPOSER_AUTH", Comment: "Credentials for private Composer packages, if composer.json has any."}},
+	}
+}
+
 var composerInstall = []string{"composer", "install", "--no-dev", "--no-interaction", "--no-progress", "--prefer-dist",
 	"--optimize-autoloader", "--classmap-authoritative", "--no-scripts", "--ignore-platform-reqs"}
 

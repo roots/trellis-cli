@@ -41,6 +41,8 @@ type env struct {
 	github github.Client
 	keys   github.KeyFetcher
 	tools  lock.ToolResolver
+	// gh stands in for the GitHub CLI (ci github).
+	gh github.CLI
 	// trust stands in for the System keychain (up).
 	trust fakeTrust
 	// net and roots stand in for the network and the CAs this machine
@@ -103,6 +105,7 @@ func (e *env) run(args ...string) run {
 		FindAgent:  func(string) (remote.Binary, error) { return bin, nil },
 		GitHub:     e.github,
 		KeyFetcher: e.keys,
+		GH:         e.gh,
 		Tools:      e.tools,
 		CATrust:    &e.trust,
 		Net:        e.net,
@@ -130,7 +133,7 @@ func TestHelp(t *testing.T) {
 	e := newEnv(t, "minimal")
 	for _, args := range [][]string{
 		{}, {"new"}, {"init"}, {"up"}, {"down"}, {"open"}, {"wp"}, {"db"}, {"db", "export"}, {"db", "import"}, {"pull"}, {"logs"}, {"ssh"}, {"exec"}, {"status"}, {"deploy"}, {"rollback"}, {"plan"}, {"apply"}, {"server"}, {"server", "update"},
-		{"check"}, {"show"}, {"access"}, {"access", "list"}, {"access", "add"}, {"access", "remove"}, {"secrets"}, {"secrets", "set"}, {"lock"}, {"eject"},
+		{"check"}, {"show"}, {"access"}, {"access", "list"}, {"access", "add"}, {"access", "remove"}, {"secrets"}, {"secrets", "set"}, {"ci"}, {"ci", "github"}, {"lock"}, {"eject"},
 	} {
 		name := strings.Join(append([]string{"trellis"}, args...), "-")
 		t.Run(name, func(t *testing.T) {

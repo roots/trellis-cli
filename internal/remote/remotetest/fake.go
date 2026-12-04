@@ -46,7 +46,13 @@ type FakeSSH struct {
 	// StrictHostKeyChecking=yes without a known_hosts entry.
 	UnknownHostKey bool
 	AgentUsers     []string // who each agent run ran as
+	// HostKeys are the server's public host keys (default: one ed25519
+	// key).
+	HostKeys []string
 }
+
+// HostKey is the fake server's default host key.
+const HostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEwZhI0EmGr2wBd8Ad6nh4EbBYfGv8Unl0/bcy4oWJ6Z root@server"
 
 var (
 	agentPathRe    = regexp.MustCompile(`(/usr/local/lib/trellis|/home/web/\.local/lib/trellis)/agent-[0-9a-f]+`)
@@ -94,6 +100,13 @@ func (f *FakeSSH) Run(ctx context.Context, argv []string, stdin io.Reader, stdou
 	}
 	switch {
 	case cmd == "true":
+		return nil
+	case strings.HasPrefix(cmd, "for f in /etc/ssh/ssh_host_"):
+		keys := f.HostKeys
+		if keys == nil {
+			keys = []string{HostKey}
+		}
+		_, _ = io.WriteString(stdout, strings.Join(keys, "\n")+"\n")
 		return nil
 	case strings.HasPrefix(cmd, "uname -m; "): // the connect probe
 		access := "root"

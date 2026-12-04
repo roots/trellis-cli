@@ -66,6 +66,35 @@ type Detector interface {
 	Detect(site fs.FS) bool
 }
 
+// CI is a stack whose deploys need tools set up in CI before trellis
+// deploy builds them (trellis ci github).
+type CI interface {
+	CI(e *config.Environment, s config.Site) CISetup
+}
+
+// CISetup is what a CI job needs for a site's deploys.
+type CISetup struct {
+	// Steps set up the build's tools, e.g. PHP and Composer.
+	Steps []CIStep
+	// Env is set for the deploy from secrets the build may need, e.g.
+	// Composer's credentials. A secret nobody set is empty.
+	Env []CIEnv
+}
+
+// CIStep is a step that runs an action.
+type CIStep struct {
+	Name string
+	Uses string      // the action, e.g. shivammathur/setup-php@v2
+	With [][2]string // its inputs, in order
+}
+
+// CIEnv is an environment variable set from the secret of the same name.
+type CIEnv struct {
+	Name string
+	// Comment says what it's for.
+	Comment string
+}
+
 // Build is what a site type needs from a build.
 type Build struct {
 	// Requires are files the source must have; Recommends are files

@@ -1,0 +1,7 @@
+Usage: trellis ci <command> [options]
+
+Sets up deploys from CI. Deploys read no secrets: CI gets a key that logs in
+as web, which can deploy, but can't apply, decrypt secrets or become root.
+
+Commands
+  ci github <env> [site]  Deploy a site from GitHub Actions

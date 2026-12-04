@@ -190,7 +190,7 @@ type DevServer interface{ Dev(s config.Site) Dev }                // how `up` se
 type Importer interface{ Import(s config.Site) Import }             // pull, db import
 type LogSources interface{ Logs(s config.Site) []LogSource }       // beyond nginx
 type Detector interface{ Detect(fsys fs.FS) bool }                  // init
-type Workflow interface{ CIWorkflow(s config.Site) string }          // ci github
+type CI interface{ CI(e *config.Environment, s config.Site) CISetup } // ci github: tools and secrets for the build
 ```
 
 ## Core changes
