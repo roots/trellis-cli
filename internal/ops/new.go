@@ -199,7 +199,7 @@ func ResolveKey(prefix, key string) (string, error) {
 
 // New creates a Bedrock site in dir (from NewTarget) from Bedrock's latest
 // release, as a git repository, and adds Trellis to it.
-func New(ctx context.Context, f *app.Factory, dir string, o ProjectOptions, step func(string, ...any)) (res *NewResult, err error) {
+func New(ctx context.Context, f *app.Factory, dir string, o ProjectOptions) (res *NewResult, err error) {
 	existed := isDir(dir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
@@ -219,13 +219,15 @@ func New(ctx context.Context, f *app.Factory, dir string, o ProjectOptions, step
 	}
 	// trellis.lock pins Composer and wp-cli by downloading them: at the
 	// same time as Bedrock.
-	step("Downloading Bedrock %s, Composer and wp-cli…", rel.Tag)
+	st := f.IO.UI.Start("Download", "Bedrock "+rel.Tag+", Composer and wp-cli")
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	locked := pin(ctx, f, o.Key)
 	if err := f.GitHub.Extract(ctx, rel, dir); err != nil {
+		st.Fail("Bedrock " + rel.Tag + " didn't download")
 		return nil, fmt.Errorf("download Bedrock %s: %w", rel.Tag, err)
 	}
+	st.Done("Bedrock " + rel.Tag)
 	res = &NewResult{Dir: dir, Bedrock: rel.Tag}
 	if _, err := exec.LookPath("git"); err != nil {
 		res.Git = GitNone
@@ -242,14 +244,19 @@ func New(ctx context.Context, f *app.Factory, dir string, o ProjectOptions, step
 }
 
 // Init adds Trellis to the site in dir (from InitTarget).
-func Init(ctx context.Context, f *app.Factory, dir string, o ProjectOptions, step func(string, ...any)) (*NewResult, error) {
-	step("Pinning Composer and wp-cli in trellis.lock…")
+func Init(ctx context.Context, f *app.Factory, dir string, o ProjectOptions) (*NewResult, error) {
+	st := f.IO.UI.Start("Lock", "pinning Composer and wp-cli")
 	locked := pin(ctx, f, o.Key)
 	res := &NewResult{Dir: dir, Git: GitNone}
 	if in, branch, repo := gitInfo(ctx, dir); in {
 		res.Git, res.Branch, res.Repo = GitExisting, branch, repo
 	}
-	return res, addTrellis(f, dir, o, res, locked)
+	if err := addTrellis(f, dir, o, res, locked); err != nil {
+		st.Fail("Trellis wasn't added")
+		return res, err
+	}
+	st.Done("Composer and wp-cli pinned in trellis.lock")
+	return res, nil
 }
 
 type pinned struct {

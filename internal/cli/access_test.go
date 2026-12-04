@@ -130,7 +130,7 @@ func TestAccessAddAndRemove(t *testing.T) {
 
 	r := tm.run("access", "add", "github:Alice")
 	r.want(t, 0, "Added alice (admin, everywhere):", "  + ssh-ed25519 SHA256:", "github:alice",
-		"Re-encrypted the secrets of staging and production.", "Servers change with: trellis apply staging production",
+		"Re-encrypted the secrets of staging and production.", "Then: trellis apply staging production",
 		"Commit trellis/secrets/staging.yml.age, trellis/secrets/production.yml.age, trellis/keys/alice.pub and trellis/trellis.yml.")
 	// Only the line it's about changes.
 	want := strings.Replace(tm.yml, "[file:keys/scott.pub]", "[file:keys/scott.pub, file:keys/alice.pub]", 1)

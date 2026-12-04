@@ -232,9 +232,10 @@ func changeAccess(f *app.Factory, c *ops.AccessChange, print func()) error {
 	if len(c.Reencrypted) > 0 {
 		result(f, "Re-encrypted the secrets of %s.", and(c.Reencrypted))
 	}
-	result(f, "\nCommit %s.", and(c.Files))
+	result(f, "")
+	result(f, "  %s", f.IO.UI.OutTheme.Dim("Commit "+and(c.Files)+"."))
 	if len(c.Apply) > 0 {
-		result(f, "Servers change with: trellis apply %s", strings.Join(c.Apply, " "))
+		next(f, "Then", "trellis apply "+strings.Join(c.Apply, " "))
 	}
 	return nil
 }

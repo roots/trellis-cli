@@ -28,17 +28,18 @@ server, so it's safe in CI and editors.`,
 					return err
 				}
 			} else {
+				th := f.IO.UI.OutTheme
 				for _, r := range res.Environments {
-					mark := "✓"
+					mark := th.OK()
 					if !r.OK {
-						mark = "✗"
+						mark = th.Fail()
 					}
-					result(f, "%s %s", mark, r.Environment)
+					result(f, "%s %s", mark, th.Bold(r.Environment))
 					for _, e := range r.Errors {
-						result(f, "    error: %s", e)
+						result(f, "    %s", problem(f, true, e))
 					}
 					for _, w := range r.Warnings {
-						result(f, "    warning: %s", w)
+						result(f, "    %s", problem(f, false, w))
 					}
 				}
 			}

@@ -211,11 +211,7 @@ func printPlan(f *app.Factory, t *ops.Target) {
 		result(f, "  %s %s", strings.Repeat(" ", 10), th.Dim(fmt.Sprintf("%d unchanged", p.Unchanged)))
 	}
 	for _, w := range p.Warnings {
-		if th.Color {
-			result(f, "%s %s", th.Warn(), w)
-		} else {
-			result(f, "warning: %s", w)
-		}
+		result(f, "%s", problem(f, false, w))
 	}
 }
 

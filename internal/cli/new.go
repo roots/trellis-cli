@@ -66,7 +66,7 @@ trellis.yml once they have servers.`,
 			if err != nil {
 				return err
 			}
-			res, err := ops.New(cmd.Context(), f, dir, o, func(format string, args ...any) { progress(f, format, args...) })
+			res, err := ops.New(cmd.Context(), f, dir, o)
 			if err != nil {
 				return err
 			}
@@ -75,11 +75,12 @@ trellis.yml once they have servers.`,
 			}
 			outcome(f, "Created %s from Bedrock %s, with Trellis in %s.", args[0], res.Bedrock, filepath.Join(args[0], config.Dir)+"/")
 			printProject(f, res)
-			next := "cd " + args[0] + " && trellis up"
+			cmdNext := "cd " + args[0] + " && trellis up"
 			if args[0] == "." {
-				next = "trellis up"
+				cmdNext = "trellis up"
 			}
-			result(f, "\nNext: %s", next)
+			result(f, "")
+			next(f, "Next", cmdNext)
 			return nil
 		},
 	}
@@ -113,7 +114,7 @@ Deploys build the site's current branch.`,
 			if err != nil {
 				return err
 			}
-			res, err := ops.Init(cmd.Context(), f, dir, o, func(format string, args ...any) { progress(f, format, args...) })
+			res, err := ops.Init(cmd.Context(), f, dir, o)
 			if err != nil {
 				return err
 			}
@@ -125,7 +126,8 @@ Deploys build the site's current branch.`,
 			if res.Git == ops.GitNone {
 				f.Warn("%s isn't in a git repository: deploys build the site from one", dir)
 			}
-			result(f, "\nNext: trellis up")
+			result(f, "")
+			next(f, "Next", "trellis up")
 			return nil
 		},
 	}
@@ -227,7 +229,7 @@ func printProject(f *app.Factory, res *ops.NewResult) {
 	for _, env := range scaffold.Environments {
 		note := ""
 		if env != config.DevelopmentEnv {
-			note = "  (no server yet: set host: in trellis.yml)"
+			note = "  " + f.IO.UI.OutTheme.Dim("no server yet: set host: in trellis.yml")
 		}
 		result(f, "  %-12s %s%s", env, res.Domains[env], note)
 	}

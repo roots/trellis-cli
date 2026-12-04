@@ -257,4 +257,3 @@ func (c *contentStep) fail() {
 	}
 	c.step.Fail("stopped at " + last)
 }
-

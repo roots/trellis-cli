@@ -173,9 +173,9 @@ func TestNewWithYourSSHKeyFile(t *testing.T) {
 
 	e.run("new", "example.com", "--yes").want(t, 0,
 		"Your SSH key: ssh-ed25519 SHA256:", "(~/.ssh/id_ed25519)",
-		"Downloading Bedrock 1.29.0, Composer and wp-cli…",
+		"✓ Download    Bedrock 1.29.0",
 		"Created example.com from Bedrock 1.29.0, with Trellis in example.com/trellis/.",
-		"development  example.test", "production   example.com  (no server yet",
+		"development  example.test", "production   example.com  no server yet",
 		"Next: cd example.com && trellis up")
 
 	site := filepath.Join(e.dir, "example.com")

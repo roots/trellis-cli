@@ -63,6 +63,22 @@ func outcome(f *app.Factory, format string, args ...any) {
 	fmt.Fprintf(f.IO.UI.Stdout(), "%s %s\n", t.OK(), text)
 }
 
+// problem is an error or a warning for a results line: "✗ …" or "! …" in
+// color, "error: …" or "warning: …" in plain text, which is easier to look
+// for.
+func problem(f *app.Factory, isErr bool, msg string) string {
+	th := f.IO.UI.OutTheme
+	switch {
+	case th.Color && isErr:
+		return th.Fail() + " " + th.Inline(msg)
+	case th.Color:
+		return th.Warn() + " " + th.Inline(msg)
+	case isErr:
+		return "error: " + msg
+	}
+	return "warning: " + msg
+}
+
 // next prints what to run next, after a label: "  Undo: trellis rollback
 // production".
 func next(f *app.Factory, label, command string) {
