@@ -11,9 +11,12 @@ you name an environment), oldest first, in one timeline:
 With --access, the site's requests are in the timeline too. They're kept in
 its access log; everything else is in the server's journal.
 
+At a terminal, a summary comes first, systemd's own lines about WP-Cron's
+runs are folded into the run, and repeats into one line; -v shows every
+line as it is, as does output to a pipe. --json prints one object per line.
+
 The first argument is an environment only if trellis.yml has one by that
-name, and the next a site only if the environment has it. --json prints
-one object per line.
+name, and the next a site only if the environment has it.
 
 Options
       --access            Include the site's requests (its access log)
