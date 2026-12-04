@@ -180,7 +180,10 @@ func printPlan(f *app.Factory, t *ops.Target) {
 	th := f.IO.UI.OutTheme
 	p := t.Plan
 	gen := "first apply"
-	if p.Generation > 1 {
+	switch {
+	case p.Generation > 1 && p.Empty(): // applying it makes no new generation
+		gen = fmt.Sprintf("generation %d", p.Generation-1)
+	case p.Generation > 1:
 		gen = fmt.Sprintf("generation %d → %d", p.Generation-1, p.Generation)
 	}
 	head := th.Bold(t.Environment) + th.Dim(fmt.Sprintf(" %s %s %s %s", th.Dot(), t.Server, th.Dot(), gen))

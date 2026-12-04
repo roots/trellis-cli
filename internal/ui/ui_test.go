@@ -217,6 +217,14 @@ func TestPlainSteps(t *testing.T) {
 	if got, want := errb.String(), "  v Built       412 files · 9.8 MB                                         6.1s\n  x Uploaded    connection lost\n"; got != want {
 		t.Errorf("plain:\n%q\nwant:\n%q", got, want)
 	}
+	// A line too long for the width isn't cut, and keeps its time apart.
+	errb.Reset()
+	st = s.Start("production", "applying")
+	c.advance(41 * time.Second)
+	st.Done(strings.Repeat("15 packages · ", 6) + "reloaded ssh")
+	if got := errb.String(); !strings.HasSuffix(got, "reloaded ssh  41s\n") {
+		t.Errorf("long plain line:\n%q", got)
+	}
 
 	// GitHub Actions: details in groups, failures annotated.
 	errb.Reset()

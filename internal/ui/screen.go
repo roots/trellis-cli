@@ -256,7 +256,8 @@ func (s *Screen) stepLine(sym, label, text, right string) string {
 	}
 	line := left + text
 	if right != "" {
-		line = Pad(line, width-Width(right)) + t.Dim(right)
+		// Plain lines aren't cut, so a long one keeps two spaces before it.
+		line = Pad(line, max(width-Width(right), Width(line)+2)) + t.Dim(right)
 	}
 	return strings.TrimRight(line, " ")
 }
