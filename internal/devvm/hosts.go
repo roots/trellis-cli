@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/roots/trellis-cli/v2/internal/remote"
@@ -25,19 +26,30 @@ type Hosts struct {
 	Out io.Writer
 }
 
-// Block returns content with vm's block set to ip and names, replacing
-// any earlier one; an empty ip removes it.
+// Block returns content with vm's block set to ip and names, where it was
+// (so it's the same when nothing changed, whatever else is in the file) or
+// at the end; an empty ip removes it.
 func Block(content []byte, vm, ip string, names []string) []byte {
 	start, end := "## trellis-start-"+vm, "## trellis-end-"+vm
 	re := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(start) + `\n[\s\S]*?^` + regexp.QuoteMeta(end) + `\n?`)
-	out := re.ReplaceAll(content, nil)
-	if ip == "" {
-		return out
+	var block []byte
+	if ip != "" {
+		block = fmt.Appendf(nil, "%s\n%s %s\n%s\n", start, ip, strings.Join(names, " "), end)
 	}
-	if len(out) > 0 && !bytes.HasSuffix(out, []byte("\n")) {
-		out = append(out, '\n')
+	if at := re.FindIndex(content); at != nil {
+		rest := re.ReplaceAll(content[at[1]:], nil) // never twice
+		return slices.Concat(content[:at[0]], block, rest)
 	}
-	return append(out, fmt.Sprintf("%s\n%s %s\n%s\n", start, ip, strings.Join(names, " "), end)...)
+	if len(block) > 0 && len(content) > 0 && !bytes.HasSuffix(content, []byte("\n")) {
+		content = append(slices.Clip(content), '\n')
+	}
+	return append(slices.Clip(content), block...)
+}
+
+// Has reports whether names already point at ip, so Set has nothing to do.
+func (h Hosts) Has(vm, ip string, names []string) (bool, error) {
+	cur, err := os.ReadFile(h.Path)
+	return err == nil && bytes.Equal(cur, Block(cur, vm, ip, names)), err
 }
 
 // Set points names at ip, unless they already are. It returns whether it

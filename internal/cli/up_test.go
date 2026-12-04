@@ -221,7 +221,7 @@ func TestUpAndDown(t *testing.T) {
 	sudos := m.sudos
 	r = e.run("up")
 	r.want(t, 0, "is up at 192.168.105.4")
-	if strings.Contains(r.out, "Applied") || m.sudos != sudos || strings.Contains(r.err, "Starting") || len(m.composer) != 1 || strings.Contains(r.err, "Trusting") {
+	if strings.Contains(r.out, "Applied") || m.sudos != sudos || len(m.composer) != 1 || r.err != "" {
 		t.Errorf("a second up did something:\n%s%s", r.out, r.err)
 	}
 	// Development's commands reach the VM without --lima.

@@ -151,9 +151,16 @@ func Up(ctx context.Context, f *app.Factory, opts UpOptions, progress UpProgress
 		res.Mail = "https://" + domain
 	}
 	if !opts.NoHosts {
-		progress.Step("Pointing %s at %s in %s (sudo may ask for your password)…", strings.Join(res.Hosts, ", "), res.IP, f.HostsFile)
-		if _, err := f.Hosts().Set(ctx, vm.Name, res.IP, res.Hosts); err != nil {
+		hosts := f.Hosts()
+		has, err := hosts.Has(vm.Name, res.IP, res.Hosts)
+		if err != nil {
 			return nil, err
+		}
+		if !has {
+			progress.Step("Pointing %s at %s in %s (sudo may ask for your password)…", strings.Join(res.Hosts, ", "), res.IP, f.HostsFile)
+			if _, err := hosts.Set(ctx, vm.Name, res.IP, res.Hosts); err != nil {
+				return nil, err
+			}
 		}
 	}
 
