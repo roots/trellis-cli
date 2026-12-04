@@ -235,7 +235,7 @@ func TestCloseEndsRunningSteps(t *testing.T) {
 	s := liveScreen(term, c)
 	s.Start("Server", "installing packages")
 	s.Close()
-	if got := term.screen(); got != "  ✗ Server      installing packages (stopped)" {
+	if got := term.screen(); got != "  ✗ Server      stopped · installing packages" {
 		t.Fatalf("closed:\n%q", got)
 	}
 }
@@ -301,6 +301,9 @@ func TestText(t *testing.T) {
 		if got := Width(Truncate(c.in, c.width)); got > c.width {
 			t.Errorf("Truncate(%q, %d) is %d wide", c.in, c.width, got)
 		}
+	}
+	if got := truncate("hello world", 8, "..."); got != "hello..." {
+		t.Errorf("ASCII truncate = %q", got)
 	}
 	if got := Width("日本 🚀 \x1b[1mx\x1b[0m"); got != 9 {
 		t.Errorf("Width = %d", got)

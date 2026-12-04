@@ -151,7 +151,7 @@ func (s *Screen) Close() {
 	steps := s.steps
 	s.mu.Unlock()
 	for _, st := range steps {
-		st.end(s.ErrTheme.Fail(), st.text+" "+s.ErrTheme.Dim("(stopped)"), nil, false)
+		st.end(s.ErrTheme.Fail(), "stopped "+s.ErrTheme.Dim(s.ErrTheme.Dot()+" "+st.text), nil, false)
 	}
 }
 
@@ -390,7 +390,11 @@ func (st *Step) end(sym, text string, details []string, failed bool) {
 	}
 	b.WriteString(s.stepLine(sym, st.label, text, took) + "\n")
 	for _, d := range details {
-		b.WriteString("      " + s.ErrTheme.Dim(truncate(Strip(d), max(s.layout()-6, 20), s.ErrTheme.Ellipsis())) + "\n")
+		d = Strip(d)
+		if s.o.Live {
+			d = truncate(d, max(s.layout()-6, 20), s.ErrTheme.Ellipsis())
+		}
+		b.WriteString("      " + s.ErrTheme.Dim(d) + "\n")
 	}
 	if failed && s.o.GitHubActions {
 		b.WriteString("::error title=" + oneLine(st.label) + "::" + oneLine(Strip(text)) + "\n")
@@ -427,11 +431,12 @@ func (s *Screen) logText(text string) {
 	}
 }
 
-// truncate is Truncate with the theme's ellipsis.
+// truncate is Truncate with the theme's ellipsis, which may be wider
+// than "…".
 func truncate(s string, width int, ellipsis string) string {
-	t := Truncate(s, width)
-	if ellipsis != "…" && t != s {
-		return strings.Replace(t, "…", ellipsis, 1)
+	if ellipsis == "…" || Width(s) <= width {
+		return Truncate(s, width)
 	}
-	return t
+	t := Truncate(s, max(width-(Width(ellipsis)-1), 1))
+	return strings.Replace(t, "…", ellipsis, 1)
 }
