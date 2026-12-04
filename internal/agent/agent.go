@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"strings"
 
 	"github.com/roots/trellis-cli/v2/internal/content"
 	"github.com/roots/trellis-cli/v2/internal/engine"
@@ -24,7 +25,7 @@ import (
 
 // Protocol version; bump on incompatible changes. The CLI embeds the
 // agent it speaks to, so a mismatch means a stale agent on the server.
-const Protocol = 3
+const Protocol = 4
 
 type Mode string
 
@@ -44,6 +45,9 @@ const (
 	// after the request, and ModeUndo goes back to the one before.
 	ModeImport Mode = "import"
 	ModeUndo   Mode = "undo"
+	// ModeReboot reboots the server once nothing else is running: it
+	// reports the boot it's leaving, then reboots two seconds later.
+	ModeReboot Mode = "reboot"
 )
 
 // Request is one line of JSON. An import's chunks follow it.
@@ -83,6 +87,13 @@ type StatusResult struct {
 	PlanError string `json:"plan_error,omitempty"`
 }
 
+// RebootResult reports a reboot that's about to happen.
+type RebootResult struct {
+	// BootID is the boot being left (/proc/sys/kernel/random/boot_id): the
+	// server is back when it reports another.
+	BootID string `json:"boot_id"`
+}
+
 // ReleaseResult reports a deploy or rollback.
 type ReleaseResult struct {
 	From string `json:"from,omitempty"`
@@ -102,6 +113,7 @@ type Message struct {
 	Export  *content.Exported     `json:"export,omitempty"`
 	Import  *content.Imported     `json:"import,omitempty"`
 	Undo    *content.Undone       `json:"undo,omitempty"`
+	Reboot  *RebootResult         `json:"reboot,omitempty"`
 	Error   string                `json:"error,omitempty"`
 }
 
@@ -153,6 +165,8 @@ func serve(ctx context.Context, h host.Host, lock Locker, in io.Reader, out io.W
 		return serveStatus(ctx, h, lock, req, send)
 	case ModeExport, ModeImport, ModeUndo:
 		return serveContent(ctx, h, lock, req, rest, out, send)
+	case ModeReboot:
+		return serveReboot(ctx, h, lock, send)
 	}
 	if req.Manifest == nil {
 		return fmt.Errorf("request has no manifest")
@@ -255,6 +269,32 @@ func serveStatus(ctx context.Context, h host.Host, lock Locker, req Request, sen
 		return nil
 	}
 	send(Message{Type: "plan", Plan: engine.Compute(req.Manifest, obs).Redacted()})
+	return nil
+}
+
+// serveReboot reboots the server, unless an apply, a deploy or an import
+// is running: it would cut them off halfway. (Unattended upgrades hold off
+// a shutdown themselves until they're done.) The reboot starts two seconds
+// after the result is sent, so the result gets out first.
+func serveReboot(ctx context.Context, h host.Host, lock Locker, send func(Message)) error {
+	if lock != nil {
+		for _, l := range []Lock{LockApply, LockContent} {
+			unlock, err := lock(l)
+			if err != nil {
+				return err
+			}
+			defer unlock()
+		}
+	}
+	b, err := h.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		return err
+	}
+	if _, err := h.Run(ctx, host.Cmd{Argv: []string{"systemd-run", "--on-active=2", "--timer-property=AccuracySec=100ms",
+		"--description=Reboot for trellis server reboot", "systemctl", "reboot"}}); err != nil {
+		return fmt.Errorf("schedule the reboot: %w", err)
+	}
+	send(Message{Type: "result", Reboot: &RebootResult{BootID: strings.TrimSpace(string(b))}})
 	return nil
 }
 

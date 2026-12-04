@@ -151,6 +151,8 @@ func (f *Factory) ServerLabel(e *config.Environment) string {
 	switch {
 	case f.Conn.Host != "":
 		return f.Conn.Host
+	case f.Conn.Lima != "":
+		return f.Conn.Lima
 	case e.Host != "":
 		return e.Host
 	}
@@ -429,7 +431,16 @@ func (f *Factory) Session(ctx context.Context, env *config.Environment, role Rol
 	}
 	s := f.SessionAt(ep)
 	srv, err := s.Connect(ctx, env)
-	return s, srv, err
+	return s, srv, LoginHint(err)
+}
+
+// LoginHint gives a failed login its hint, printed on its own line.
+func LoginHint(err error) error {
+	var le *remote.LoginError
+	if errors.As(err, &le) {
+		return &Error{Message: le.Error(), Hint: le.Hint(), Err: le}
+	}
+	return err
 }
 
 // SessionAt is a session with the server at ep, not connected yet.

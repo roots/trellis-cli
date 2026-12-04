@@ -81,12 +81,14 @@ func NewRoot(f *app.Factory) *cobra.Command {
 	pf.StringVarP(&f.Dir, "dir", "C", "", "Run as if trellis was started in `dir`")
 	pf.BoolVar(&noColor, "no-color", false, "Plain output")
 	pf.BoolVarP(&f.IO.UI.Verbose, "verbose", "v", false, "Show every step's details as they happen")
+	// A fresh server whose image keeps root out (AWS's log in as ubuntu)
+	// needs --user for the first apply.
+	pf.StringVar(&f.Conn.User, "user", "", "Log in as `user`: once, for a fresh server whose image doesn't let root in")
 	// Reaching servers some other way, e.g. a local VM.
 	pf.StringVar(&f.Conn.Host, "host", "", "Connect to `address` instead of the environment's host")
 	pf.StringVar(&f.Conn.Lima, "lima", "", "Connect to the local Lima VM `name`")
-	pf.StringVar(&f.Conn.User, "user", "", "Log in as `user`")
 	pf.StringArrayVar(&f.Conn.SSHOptions, "ssh-option", nil, "Extra ssh -o `option` (repeatable)")
-	for _, name := range []string{"host", "lima", "user", "ssh-option"} {
+	for _, name := range []string{"host", "lima", "ssh-option"} {
 		_ = pf.MarkHidden(name)
 	}
 

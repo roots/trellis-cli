@@ -61,15 +61,10 @@ agent's instructions):
 the key the provider installed, converges, and installs waiting updates.
 `status` already checks whether each domain points at the server.
 
-What's left to build:
-
-- **The first apply on a fresh server explains every way it can fail:**
-  an unsupported OS, no root key, too little memory. Each one says what to
-  change.
-- **`status` prints the DNS records to create** when a domain doesn't
-  point at the server yet.
-- **`server reboot <env>`,** over SSH: reboot, wait for the server, show its
-  status. No provider involved.
+Built (phase 6, see `docs/guide/servers.md`): the first apply on a fresh
+server explains each way it can fail and what to change, `status` lists
+the DNS records to set, and `server reboot <env>` reboots over SSH, waits
+for the server and shows its status.
 
 ## The loop
 

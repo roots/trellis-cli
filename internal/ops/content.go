@@ -158,8 +158,8 @@ func connectBoth(ctx context.Context, f *app.Factory, a, b *config.Environment) 
 	sa, sb = f.SessionAt(epA), f.SessionAt(epB)
 	var errA, errB error
 	var wg sync.WaitGroup
-	wg.Go(func() { srvA, errA = sa.Connect(ctx, a) })
-	wg.Go(func() { srvB, errB = sb.Connect(ctx, b) })
+	wg.Go(func() { srvA, errA = sa.Connect(ctx, a); errA = app.LoginHint(errA) })
+	wg.Go(func() { srvB, errB = sb.Connect(ctx, b); errB = app.LoginHint(errB) })
 	wg.Wait()
 	return sa, srvA, sb, srvB, errors.Join(errA, errB)
 }

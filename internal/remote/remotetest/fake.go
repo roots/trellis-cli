@@ -10,11 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/roots/trellis-cli/v2/internal/agent"
+	"github.com/roots/trellis-cli/v2/internal/engine"
 	"github.com/roots/trellis-cli/v2/internal/host/hosttest"
 	"github.com/roots/trellis-cli/v2/internal/remote"
 )
@@ -49,6 +51,9 @@ type FakeSSH struct {
 	// HostKeys are the server's public host keys (default: one ed25519
 	// key).
 	HostKeys []string
+	// LoginAs makes root's logins print who to log in as instead, as cloud
+	// images that keep root out do.
+	LoginAs string
 }
 
 // HostKey is the fake server's default host key.
@@ -60,6 +65,12 @@ var (
 )
 
 func (f *FakeSSH) Run(ctx context.Context, argv []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	if i := slices.Index(argv, "-O"); i >= 0 { // ssh -O exit: close a shared connection
+		f.mu.Lock()
+		f.Calls = append(f.Calls, argv[len(argv)-1]+" -O "+argv[i+1])
+		f.mu.Unlock()
+		return nil
+	}
 	dest, cmd := argv[len(argv)-3], argv[len(argv)-1]
 	user, addr, _ := strings.Cut(dest, "@")
 	f.mu.Lock()
@@ -118,12 +129,32 @@ func (f *FakeSSH) Run(ctx context.Context, argv []string, stdin io.Reader, stdou
 		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		_, _ = io.WriteString(stdout, "x86_64\n"+access+"\n")
+		if f.LoginAs != "" && root {
+			_, _ = io.WriteString(stdout, "Please login as the user \""+f.LoginAs+"\" rather than the user \"root\".\n\n")
+			return errors.New("exit status 142")
+		}
+		osName, memory := "unknown", "0"
+		if b, err := h.ReadFile("/etc/os-release"); err == nil {
+			osName = engine.OSRelease(b)
+		}
+		if b, err := h.ReadFile("/proc/meminfo"); err == nil {
+			if f := strings.Fields(string(b)); len(f) > 1 && f[0] == "MemTotal:" {
+				memory = f[1]
+			}
+		}
+		_, _ = io.WriteString(stdout, "x86_64\n"+access+"\n"+osName+"\n"+memory+"\n")
 		for p := range f.Installed {
 			if a, ok := strings.CutPrefix(p, addr); ok && agentPathRe.MatchString(a) {
 				_, _ = io.WriteString(stdout, a+"\n")
 			}
 		}
+		return nil
+	case strings.HasPrefix(cmd, "cat /proc/sys/kernel/random/boot_id; "):
+		b, err := h.ReadFile("/proc/sys/kernel/random/boot_id")
+		if err != nil {
+			return err
+		}
+		_, _ = io.WriteString(stdout, strings.TrimSpace(string(b))+"\nrunning\n")
 		return nil
 	case strings.HasPrefix(cmd, "test -f "):
 		f.mu.Lock()

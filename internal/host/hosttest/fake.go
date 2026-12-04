@@ -81,12 +81,16 @@ type Fake struct {
 
 	// Log is every command run, joined by spaces.
 	Log []string
+	// Reboots counts reboots.
+	Reboots int
 }
 
 func New() *Fake {
 	return &Fake{
 		Files: map[string]*File{
-			"/etc/os-release": {Data: []byte("PRETTY_NAME=\"Ubuntu 24.04.3 LTS\"\nID=ubuntu\nVERSION_ID=\"24.04\"\nVERSION_CODENAME=noble\n"), Mode: 0o644, Owner: "root", Group: "root"},
+			"/etc/os-release":                 {Data: []byte("PRETTY_NAME=\"Ubuntu 24.04.3 LTS\"\nID=ubuntu\nVERSION_ID=\"24.04\"\nVERSION_CODENAME=noble\n"), Mode: 0o644, Owner: "root", Group: "root"},
+			"/proc/meminfo":                   {Data: []byte("MemTotal:        4005412 kB\nMemFree:         2401264 kB\nMemAvailable:    3456780 kB\n"), Mode: 0o444, Owner: "root", Group: "root"},
+			"/proc/sys/kernel/random/boot_id": {Data: []byte("8b1c7e1f-5d47-4f0a-9a43-0d3b3e1f2a01\n"), Mode: 0o444, Owner: "root", Group: "root"},
 		},
 		Packages:  map[string]string{},
 		Units:     map[string]*Unit{},
@@ -303,6 +307,13 @@ func (f *Fake) run(c host.Cmd) ([]byte, error) {
 		return f.apt(argv)
 	case "systemctl":
 		return f.systemctl(argv)
+	case "systemd-run": // a reboot, scheduled: the fake boots again at once
+		if argv[len(argv)-1] != "reboot" {
+			return nil, fmt.Errorf("unexpected systemd-run %v", argv)
+		}
+		f.Reboots++
+		f.Files["/proc/sys/kernel/random/boot_id"] = &File{Data: fmt.Appendf(nil, "8b1c7e1f-5d47-4f0a-9a43-0d3b3e1f2a%02d\n", f.Reboots+1), Mode: 0o444, Owner: "root", Group: "root"}
+		return nil, nil
 	case "mariadb":
 		local := !slices.ContainsFunc(argv, func(a string) bool { return strings.HasPrefix(a, "--host=") })
 		if u, ok := f.Units["mariadb.service"]; local && ok && !u.Active {

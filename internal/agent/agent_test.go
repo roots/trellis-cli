@@ -50,7 +50,7 @@ func messages(t *testing.T, out *bytes.Buffer) []agent.Message {
 func written(h *hosttest.Fake) []string {
 	var paths []string
 	for p := range h.Files {
-		if p != "/etc/os-release" && p != engine.UpgradableCachePath {
+		if p != "/etc/os-release" && p != engine.UpgradableCachePath && !strings.HasPrefix(p, "/proc/") {
 			paths = append(paths, p)
 		}
 	}
@@ -302,4 +302,36 @@ func (h *blockingHost) Run(ctx context.Context, c host.Cmd) ([]byte, error) {
 		}
 	}
 	return h.Fake.Run(ctx, c)
+}
+
+func TestReboot(t *testing.T) {
+	h := hosttest.New()
+	// It doesn't reboot while something holds a lock it needs.
+	var asked []agent.Lock
+	busy := func(l agent.Lock) (func(), error) {
+		asked = append(asked, l)
+		if l == agent.LockContent {
+			return nil, errors.New("an import is in progress on this host")
+		}
+		return func() {}, nil
+	}
+	var out bytes.Buffer
+	if err := agent.Serve(context.Background(), h, busy, request(t, agent.ModeReboot, nil, ""), &out); err == nil || h.Reboots != 0 {
+		t.Fatalf("rebooted during an import: %v", err)
+	}
+	if len(asked) != 2 || asked[0] != agent.LockApply {
+		t.Errorf("locks asked for: %v", asked)
+	}
+
+	out.Reset()
+	if err := agent.Serve(context.Background(), h, nil, request(t, agent.ModeReboot, nil, ""), &out); err != nil {
+		t.Fatal(err)
+	}
+	msgs := messages(t, &out)
+	if len(msgs) != 1 || msgs[0].Reboot == nil || msgs[0].Reboot.BootID != "8b1c7e1f-5d47-4f0a-9a43-0d3b3e1f2a01" || h.Reboots != 1 {
+		t.Errorf("messages %+v, reboots %d", msgs, h.Reboots)
+	}
+	if !slices.ContainsFunc(h.Log, func(l string) bool { return strings.HasPrefix(l, "systemd-run --on-active=2 ") }) {
+		t.Errorf("reboot not scheduled after the result: %q", h.Log)
+	}
 }

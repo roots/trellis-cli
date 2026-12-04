@@ -3,6 +3,7 @@ package remote_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -143,11 +144,23 @@ func TestConnectErrors(t *testing.T) {
 	if err := s.CheckSudo(ctx, tgt); err == nil || !strings.Contains(err.Error(), "sudo needs a password") {
 		t.Errorf("password sudo: %v", err)
 	}
-	if _, err := s.Connect(ctx, "h", 22, "root"); err == nil || !strings.Contains(err.Error(), "access.admins") || !strings.Contains(err.Error(), "--user") {
-		t.Errorf("root login refused: %v", err)
+	hint := func(err error) string {
+		var le *remote.LoginError
+		if !errors.As(err, &le) {
+			t.Fatalf("not a LoginError: %v", err)
+		}
+		return le.Hint()
+	}
+	_, err = s.Connect(ctx, "h", 22, "root")
+	if h := hint(err); !strings.Contains(err.Error(), "Permission denied") || !strings.Contains(h, "access.admins") || !strings.Contains(h, "--user") {
+		t.Errorf("root login refused: %v (%s)", err, h)
+	}
+	f.Users["root"], f.LoginAs = true, "ubuntu"
+	if _, err := s.Connect(ctx, "h", 22, "root"); !strings.Contains(hint(err), "--user ubuntu") {
+		t.Errorf("image that keeps root out: %v (%s)", err, hint(err))
 	}
 	f.UnknownHostKey = true
-	if _, err := s.Connect(ctx, "h", 22, "web"); err == nil || !strings.Contains(err.Error(), "known_hosts") || !strings.Contains(err.Error(), "trellis ci github") {
+	if _, err := s.Connect(ctx, "h", 22, "web"); !strings.Contains(hint(err), "known_hosts") || !strings.Contains(hint(err), "trellis ci github") {
 		t.Errorf("unknown host key: %v", err)
 	}
 	if remote.HostKeyChecking(true) != "StrictHostKeyChecking=yes" || remote.HostKeyChecking(false) != "StrictHostKeyChecking=accept-new" {

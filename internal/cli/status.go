@@ -153,6 +153,9 @@ func printStatus(f *app.Factory, s *ops.EnvStatus) {
 	case ops.StateUnreachable:
 		result(f, "%s", header)
 		result(f, "  %s %s", paint(ansiRed, th.Fail()), strings.ReplaceAll(s.Error, "\n", "\n    "))
+		if s.Hint != "" {
+			result(f, "    %s", fix(f, s.Hint))
+		}
 		return
 	}
 	result(f, "%s", header)
@@ -194,6 +197,17 @@ func printStatus(f *app.Factory, s *ops.EnvStatus) {
 				text += " " + fix(f, p.Hint)
 			}
 			result(f, "    %s  %s", strings.Repeat(" ", width), text)
+		}
+	}
+	if len(s.Records) > 0 {
+		result(f, "")
+		result(f, "  %s", "To point the domains at this server, set these DNS records:")
+		nameWidth := 0
+		for _, r := range s.Records {
+			nameWidth = max(nameWidth, len(r.Name))
+		}
+		for _, r := range s.Records {
+			result(f, "    %s  %-4s  %s", r.Name+strings.Repeat(" ", nameWidth-len(r.Name)), r.Type, r.Value)
 		}
 	}
 }

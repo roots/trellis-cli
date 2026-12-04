@@ -2,3 +2,4 @@ Usage: trellis server <command> [options]
 
 Commands
   server update <env>     Install waiting package updates now
+  server reboot <env>     Reboot the server and wait for it to come back

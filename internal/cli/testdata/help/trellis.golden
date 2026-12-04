@@ -28,6 +28,7 @@ Ship
 
 Servers
   server update <env>           Install waiting package updates now
+  server reboot <env>           Reboot the server and wait for it to come back
 
 Project
   check [env]...                Check trellis.yml, secrets and keys without touching servers
@@ -43,10 +44,11 @@ that change a server always need one. In a project, `trellis` alone is
 `trellis status`.
 
 Options
-  -C, --dir dir    Run as if trellis was started in dir
-      --json       Machine-readable output, for CI and agents
-      --no-color   Plain output
-  -v, --verbose    Show every step's details as they happen
-  -y, --yes        Don't ask for confirmation (required without a terminal)
+  -C, --dir dir     Run as if trellis was started in dir
+      --json        Machine-readable output, for CI and agents
+      --no-color    Plain output
+      --user user   Log in as user: once, for a fresh server whose image doesn't let root in
+  -v, --verbose     Show every step's details as they happen
+  -y, --yes         Don't ask for confirmation (required without a terminal)
 
 Run `trellis <command> --help` for a command's details.

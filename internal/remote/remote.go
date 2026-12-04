@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -77,7 +78,26 @@ type Target struct {
 type node struct {
 	arch   string          // uname -m
 	access string          // how the user gets root: root, nopasswd or password
+	os     string          // <ID>-<VERSION_ID> from /etc/os-release (ubuntu-24.04)
+	memory uint64          // MemTotal, in bytes
 	agents map[string]bool // installed agent paths
+}
+
+// OS is the server's operating system as /etc/os-release names it
+// (<ID>-<VERSION_ID>: ubuntu-24.04), once connected.
+func (t Target) OS() string {
+	if t.node == nil {
+		return ""
+	}
+	return t.node.os
+}
+
+// Memory is the server's total memory in bytes, once connected.
+func (t Target) Memory() uint64 {
+	if t.node == nil {
+		return 0
+	}
+	return t.node.memory
 }
 
 // Agent directories: the one apply installs into (root-owned), and web's
@@ -87,26 +107,37 @@ const (
 	webAgentDir    = "/home/web/.local/lib/trellis"
 )
 
-// probeScript reports the architecture, how the login user gets root, and
-// the installed agents, one per line. It always succeeds once logged in.
+// probeScript reports, one per line: the architecture, how the login user
+// gets root, the OS, total memory in kB, and the installed agents. It
+// always succeeds once logged in.
 const probeScript = `uname -m; ` +
 	`if [ "$(id -u)" = 0 ]; then echo root; elif sudo -n true 2>/dev/null; then echo nopasswd; else echo password; fi; ` +
+	`(. /etc/os-release && echo "$ID-$VERSION_ID") 2>/dev/null || echo unknown; ` +
+	`m=0; while read -r k v _; do [ "$k" = MemTotal: ] && m=$v; done </proc/meminfo; echo "$m"; ` +
 	`for f in ` + systemAgentDir + `/agent-* ` + webAgentDir + `/agent-*; do [ -x "$f" ] && echo "$f"; done; true`
+
+// loginAs is how cloud images that keep root out say who to log in as
+// instead: root's authorized_keys runs a command printing it.
+var loginAs = regexp.MustCompile(`Please login as the user "([^"]+)"`)
 
 func (s *SSH) probe(ctx context.Context, t Target) (*node, error) {
 	if t.node != nil {
 		return t.node, nil
 	}
 	out, err := s.output(ctx, t, probeScript)
+	if m := loginAs.FindStringSubmatch(out); m != nil {
+		return nil, &LoginError{Host: t.Host, User: t.User, As: m[1], Err: fmt.Errorf("the server says to log in as %s", m[1])}
+	}
 	if err != nil {
 		return nil, err
 	}
 	lines := strings.Split(out, "\n")
-	if len(lines) < 2 {
+	if len(lines) < 4 {
 		return nil, fmt.Errorf("%s: unexpected probe output %q", t, out)
 	}
-	n := &node{arch: lines[0], access: lines[1], agents: map[string]bool{}}
-	for _, p := range lines[2:] {
+	kb, _ := strconv.ParseUint(lines[3], 10, 64)
+	n := &node{arch: lines[0], access: lines[1], os: lines[2], memory: kb << 10, agents: map[string]bool{}}
+	for _, p := range lines[4:] {
 		n.agents[p] = true
 	}
 	return n, nil
@@ -193,22 +224,78 @@ func HostKeyChecking(ci bool) string {
 	return "StrictHostKeyChecking=accept-new"
 }
 
+// LoginError is a login that failed, with what to try.
+type LoginError struct {
+	Host, User string
+	// As is the user the server said to log in as instead, if it did.
+	As  string
+	Err error
+}
+
+func (e *LoginError) Error() string {
+	return fmt.Sprintf("can't log in to %s as %s:\n%v", e.Host, e.User, e.Err)
+}
+
+func (e *LoginError) Unwrap() error { return e.Err }
+
+// Hint is what to try.
+func (e *LoginError) Hint() string {
+	switch {
+	case e.As != "":
+		return fmt.Sprintf("this server's image logs in as %s, not %s: run this once with --user %s, and the apply gives root the keys in access.admins", e.As, e.User, e.As)
+	case strings.Contains(e.Err.Error(), "Host key verification failed"):
+		return "ssh doesn't know the server's host key, or it changed. CI trusts only the keys in trellis/known_hosts, which `trellis ci github` adds; check a changed key against the server before trusting it"
+	case e.User == "root":
+		return "root logs in with a key from access.admins; on a fresh server, the key you gave the provider. If the image logs in as another user (ubuntu on AWS), run this once with --user <that user>"
+	}
+	return "check that " + e.User + " can log in with one of your SSH keys"
+}
+
 // Connect logs in to host as user and probes the node.
 func (s *SSH) Connect(ctx context.Context, host string, port int, user string) (Target, error) {
 	t := Target{Host: host, Port: port, User: user}
 	n, err := s.probe(ctx, t)
 	if err != nil {
-		hint := "use --user for an image whose default user isn't root (e.g. ubuntu)"
-		if user == "root" {
-			hint = "root logs in with an access.admins key (on a fresh server, the key your provider installed); " + hint
+		var le *LoginError
+		if !errors.As(err, &le) {
+			le = &LoginError{Host: host, User: user, Err: err}
 		}
-		if strings.Contains(err.Error(), "Host key verification failed") {
-			hint = "ssh doesn't know the server's host key, or it changed. CI trusts only the keys in trellis/known_hosts, which `trellis ci github` adds; check a changed key against the server before trusting it"
-		}
-		return Target{}, fmt.Errorf("can't log in to %s as %s (%s):\n%w", host, user, hint, err)
+		return Target{}, le
 	}
 	t.node = n
 	return t, nil
+}
+
+// CloseShared ends the shared connection to t, if there is one: before
+// a reboot, which would leave it waiting on a server that's gone.
+func (s *SSH) CloseShared(ctx context.Context, t Target) {
+	if s.Own {
+		return
+	}
+	control := s.ControlPath
+	if control == "" {
+		control = "~/.ssh/trellis-%C"
+	}
+	argv := []string{"ssh", "-o", "ControlPath=" + control, "-O", "exit"}
+	if t.Port != 0 && t.Port != 22 {
+		argv = append(argv, "-p", strconv.Itoa(t.Port))
+	}
+	_ = s.Exec.Run(ctx, append(argv, t.User+"@"+t.Host), nil, io.Discard, io.Discard)
+}
+
+// bootIDScript prints the ID of the server's current boot, then, once
+// it's booted, the system's state (running, or degraded when a unit
+// failed). It waits at most 2 minutes for a boot to finish.
+const bootIDScript = `cat /proc/sys/kernel/random/boot_id; timeout 120 systemctl is-system-running --wait 2>/dev/null; true`
+
+// BootID is the ID of t's current boot, over a connection of its own.
+func (s *SSH) BootID(ctx context.Context, t Target) (id, state string, err error) {
+	out, err := s.OwnConnection().output(ctx, t, bootIDScript)
+	if err != nil {
+		return "", "", err
+	}
+	id, state, _ = strings.Cut(out, "\n")
+	return strings.TrimSpace(id), strings.TrimSpace(state), nil
 }
 
 // hostKeysScript prints the server's public host keys, the ones its sshd

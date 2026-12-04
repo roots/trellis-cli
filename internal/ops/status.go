@@ -19,6 +19,7 @@ import (
 	"github.com/roots/trellis-cli/v2/internal/devca"
 	"github.com/roots/trellis-cli/v2/internal/engine"
 	"github.com/roots/trellis-cli/v2/internal/manifest"
+	"github.com/roots/trellis-cli/v2/internal/remote"
 )
 
 // Environment states in a status.
@@ -61,6 +62,9 @@ type EnvStatus struct {
 	Applied *engine.AppliedStatus `json:"applied,omitempty"`
 	// Problems are everything that needs attention, worst first.
 	Problems []Problem `json:"problems"`
+	// Records are the DNS records to set for domains that don't point at
+	// the server yet.
+	Records []DNSRecord `json:"dns_records,omitempty"`
 
 	// VM reports that the server is development's VM.
 	VM bool `json:"-"`
@@ -144,6 +148,13 @@ type DNSReport struct {
 	Error  string `json:"error,omitempty"`
 }
 
+// DNSRecord is a record to set so a domain points at the server.
+type DNSRecord struct {
+	Name  string `json:"name"`
+	Type  string `json:"type"` // A or AAAA
+	Value string `json:"value"`
+}
+
 // ReleaseInfo is the release a site serves.
 type ReleaseInfo struct {
 	ID     string    `json:"id"`
@@ -161,7 +172,7 @@ type Problem struct {
 	// SubjectServer.
 	Subject string `json:"subject"`
 	Message string `json:"message"`
-	// Hint is a command that helps.
+	// Hint is what to do: a command, when one helps.
 	Hint string `json:"hint,omitempty"`
 }
 
@@ -234,6 +245,10 @@ func envStatus(ctx context.Context, f *app.Factory, s *EnvStatus, e *config.Envi
 	srv, err := sess.Connect(ctx, e)
 	if err != nil {
 		s.State, s.Error = StateUnreachable, err.Error()
+		var le *remote.LoginError
+		if errors.As(err, &le) {
+			s.Hint = le.Hint()
+		}
 		return
 	}
 	st, plan, err := sess.Status(ctx, srv, m, siteNames(e))
@@ -262,7 +277,11 @@ func envStatus(ctx context.Context, f *app.Factory, s *EnvStatus, e *config.Envi
 		s.Config.Checked, s.Config.Changes = true, len(plan.Actions)
 	}
 
-	s.Sites = probeSites(ctx, f, e, ep, st)
+	var addrs []string
+	s.Sites, addrs = probeSites(ctx, f, e, ep, st)
+	if !ep.VM {
+		s.Records = dnsRecords(s.Sites, addrs)
+	}
 	s.Problems = problems(f, e, s)
 	s.State = StateOK
 	for _, p := range s.Problems {
@@ -285,15 +304,17 @@ func siteNames(e *config.Environment) []string {
 // probeSites looks up each site's domains and requests its URL from the
 // server: from the address its domain resolves to when that's the
 // server's, otherwise from the server's host (a site can be checked before
-// DNS points at it).
-func probeSites(ctx context.Context, f *app.Factory, e *config.Environment, ep *app.Endpoint, st *agent.StatusResult) []SiteReport {
+// DNS points at it). It returns the reports, and the addresses the server's
+// host resolves to (none for a VM).
+func probeSites(ctx context.Context, f *app.Factory, e *config.Environment, ep *app.Endpoint, st *agent.StatusResult) ([]SiteReport, []string) {
 	server := map[string]bool{}
 	for _, a := range st.Addresses {
 		server[a] = true
 	}
 	var direct string
+	var addrs []string
 	if !ep.VM {
-		addrs := []string{ep.Target.Host}
+		addrs = []string{ep.Target.Host}
 		if net.ParseIP(ep.Target.Host) == nil {
 			addrs, _ = f.Net.LookupHost(ctx, ep.Target.Host)
 		}
@@ -315,7 +336,32 @@ func probeSites(ctx context.Context, f *app.Factory, e *config.Environment, ep *
 		wg.Go(func() { reports[i] = probeSite(ctx, f, site, server, direct, roots, st) })
 	}
 	wg.Wait()
-	return reports
+	return reports, addrs
+}
+
+// dnsRecords are the records that point the domains that don't point at
+// the server yet at addrs, the addresses Trellis reaches it at.
+func dnsRecords(sites []SiteReport, addrs []string) []DNSRecord {
+	var recs []DNSRecord
+	for _, r := range sites {
+		for _, d := range r.DNS {
+			if d.Server {
+				continue
+			}
+			for _, a := range addrs {
+				ip := net.ParseIP(a)
+				if ip == nil {
+					continue
+				}
+				typ := "AAAA"
+				if ip.To4() != nil {
+					typ = "A"
+				}
+				recs = append(recs, DNSRecord{Name: d.Domain, Type: typ, Value: a})
+			}
+		}
+	}
+	return recs
 }
 
 func probeSite(ctx context.Context, f *app.Factory, site config.Site, server map[string]bool, direct string, roots *x509.CertPool, st *agent.StatusResult) SiteReport {
@@ -455,6 +501,12 @@ func problems(f *app.Factory, e *config.Environment, s *EnvStatus) []Problem {
 		}
 		if resp := r.Response; resp != nil {
 			switch {
+			case resp.Error != "" && !dev && strings.Contains(resp.Error, "timeout"):
+				port := "443"
+				if r.HTTPS == "" || r.HTTPS == config.HTTPSOff {
+					port = "80"
+				}
+				add(LevelError, r.Name, "", "no response from %s: %s (is port %s open in the provider's firewall?)", resp.Address, resp.Error, port)
 			case resp.Error != "":
 				add(LevelError, r.Name, "", "no response from %s: %s", resp.Address, resp.Error)
 			case resp.Status >= 500:
@@ -491,8 +543,13 @@ func problems(f *app.Factory, e *config.Environment, s *EnvStatus) []Problem {
 		}
 	}
 
+	fit := checkServer(e, s.System.OS, s.System.Memory.Total)
+	if fit != nil {
+		add(LevelError, SubjectServer, fit.Hint, "%s", fit.Message)
+	}
 	switch c := s.Config; {
 	case c.Busy != "":
+	case c.Error != "" && fit != nil: // the plan failed for the same reason
 	case c.Error != "":
 		add(LevelWarning, SubjectConfig, "", "not compared with the server: %s", c.Error)
 	case s.Applied == nil:
@@ -504,7 +561,7 @@ func problems(f *app.Factory, e *config.Environment, s *EnvStatus) []Problem {
 	}
 
 	if u := s.Updates; u.RebootRequired {
-		add(LevelWarning, SubjectUpdates, "", "a reboot is needed to finish installing updates")
+		add(LevelWarning, SubjectUpdates, fmt.Sprintf("trellis server reboot %s", env), "a reboot is needed to finish installing updates")
 	}
 	if u := s.Updates; len(u.Waiting) > 0 && u.Automatic == config.UpdatesOff {
 		add(LevelWarning, SubjectUpdates, fmt.Sprintf("trellis server update %s", env), "%d %s waiting, and automatic updates are off", len(u.Waiting), plural(len(u.Waiting), "update", "updates"))

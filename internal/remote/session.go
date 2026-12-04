@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/roots/trellis-cli/v2/internal/agent"
 	"github.com/roots/trellis-cli/v2/internal/config"
@@ -141,6 +142,45 @@ func (s *Session) Upgrade(ctx context.Context, srv *Server, m *manifest.Manifest
 		err = fmt.Errorf("%s: the agent returned no result", srv.Name)
 	}
 	return res, err
+}
+
+// Reboot reboots srv, unless an apply, a deploy or an import is running,
+// and returns the boot it's leaving. The shared connection goes with it.
+func (s *Session) Reboot(ctx context.Context, srv *Server) (string, error) {
+	var res *agent.RebootResult
+	err := s.call(ctx, srv, agent.Request{Mode: agent.ModeReboot}, nil, func(msg agent.Message) {
+		res = msg.Reboot
+	})
+	if err == nil && res == nil {
+		err = fmt.Errorf("%s: the agent returned no result", srv.Name)
+	}
+	if err != nil {
+		return "", err
+	}
+	s.SSH.CloseShared(ctx, srv.Target)
+	return res.BootID, nil
+}
+
+// WaitForBoot waits until srv is back from the boot it left (from) and has
+// finished booting, trying every two seconds until ctx ends. It returns the
+// system's state: running, or degraded when a unit failed. onTry hears each
+// try: nil while the old boot is still shutting down, or why the server
+// didn't answer.
+func (s *Session) WaitForBoot(ctx context.Context, srv *Server, from string, onTry func(err error)) (string, error) {
+	for {
+		id, state, err := s.SSH.BootID(ctx, srv.Target)
+		if err == nil && id != from {
+			return state, nil
+		}
+		if onTry != nil {
+			onTry(err)
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
 }
 
 // Status reports the server's health and sites' releases, with a plan for

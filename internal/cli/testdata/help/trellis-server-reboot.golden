@@ -1,0 +1,15 @@
+Usage: trellis server reboot <env> [options]
+
+Reboots the environment's server, waits for it to come back, then shows
+its status. A reboot finishes installing updates that need one (a new
+kernel), which status and plan point out.
+
+It doesn't cut anything off: it refuses while an apply, a deploy or a
+database import is running, and the server holds off until automatic
+updates finish. The sites are down until the server is back, usually
+under a minute, so it asks first, except for development.
+
+Exits 1 when the server comes back with errors status would report.
+
+Examples
+  trellis server reboot production

@@ -51,6 +51,10 @@ func Plan(ctx context.Context, f *app.Factory, envs []string) ([]*Target, error)
 				return
 			}
 			t.session, t.server, t.Server = s, srv, f.ServerLabel(t.Compiled.Env)
+			if err := checkServer(t.Compiled.Env, srv.Target.OS(), srv.Target.Memory()); err != nil {
+				errs[i] = err // it names the environment
+				return
+			}
 			if t.Plan, err = s.Plan(ctx, srv, t.Compiled.Manifest); err != nil {
 				errs[i] = fmt.Errorf("%s: %w", t.Environment, err)
 			}
@@ -115,6 +119,9 @@ func Apply(ctx context.Context, f *app.Factory, targets []*Target, progress Appl
 		}
 		res, err := t.session.Apply(ctx, t.server, t.Compiled.Manifest, t.Plan.Hash(), func(e engine.Event) { progress.Event(t, e) })
 		if err != nil {
+			if cerr := certFailure(ctx, f, t, err); cerr != err {
+				return done, cerr
+			}
 			return done, fmt.Errorf("%s: %w", t.Environment, err)
 		}
 		a := Applied{Environment: t.Environment, Server: t.Server, Generation: res.Generation, Changed: res.Changed}

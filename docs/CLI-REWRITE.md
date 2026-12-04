@@ -473,23 +473,36 @@ the workflow uses `roots/setup-trellis-cli@v2`.
 against a VM with a fake `gh` (strict host keys, the key from the
 environment); a real push waits for setup-trellis-cli v2.
 
-### Phase 6: Servers (small)
+### Phase 6: Servers (built)
 
 Trellis doesn't create servers (AGENTIC.md): `create`, `console` and
 `destroy` are gone, and so is `provider:` in `trellis.yml`.
 
-- `server reboot <env>`, over SSH: reboot, wait for the server, then show
-  its status.
-- The server contract as a docs page: the supported images, a minimum
-  size, root SSH with an `access.admins` key, ports 22, 80 and 443.
-- The first apply on a fresh server explains each way it can fail (an
-  unsupported OS, no root key, too little memory) and what to change.
-- `status` prints the DNS records to create when a domain doesn't point at
-  the server.
+- `server reboot <env>`: the agent (protocol 4) takes the apply, deploy and
+  import locks, reports the boot it's leaving and schedules the reboot two
+  seconds out; the CLI closes the shared SSH connection, waits for a new
+  boot ID and `systemctl is-system-running --wait`, then shows status.
+- The server contract is `docs/guide/servers.md`: Ubuntu 24.04, 26.04 or
+  Debian 13, at least 1 GB of memory (MemTotal ≥ 900 MiB), root SSH with an
+  `access.admins` key, ports 22, 80 and 443.
+- The connection probe reads the OS and memory, so the first plan explains
+  a mismatched or unsupported OS, too little memory, a refused root login,
+  and images that send root to another user (AWS's "Please login as the
+  user ubuntu"), which `--user` (no longer hidden) gets past once.
+- A Let's Encrypt certificate that fails because its domains don't point
+  at the server yet says so: the rest is applied, apply again after DNS.
+- `status` lists the DNS records to set, and a site that times out asks
+  whether the provider's firewall is open.
 
-*Done when* a server made by hand in a provider's dashboard goes from
-`host:` to a clean `status` with only `trellis apply`, and each broken
-contract item gives an error that says what to fix.
+Verified on fresh 1 GB VMs from the distributions' cloud images (Ubuntu
+24.04, 26.04, Debian 13; root by key, own address): apply, deploy, status
+and reboot on each, 360–525 MB in use after a deploy and no OOM kills; the
+AWS-style root refusal and `--user`; a refused key. Development VMs on
+Debian 13 or Ubuntu 26.04 need Lima 2.x's templates (`up` says so).
+
+*Open:* the first apply exits 1 until DNS points at the server, and asks
+Let's Encrypt anyway (each failure counts toward its limits). A check
+before certbot could skip issuing and keep the placeholder instead.
 
 ### Phase 7: Release
 
@@ -512,8 +525,8 @@ contract item gives an error that says what to fix.
     against a fresh VM, judged by Trellis's own checks (AGENTIC.md).
 - **JSON output is an API.** It has a version field and documentation, is
   golden-tested, and only breaks in major versions.
-- **Agent protocol.** Each new server request bumps the protocol (3 since
-  database export and import), and a version mismatch gives a clear message.
+- **Agent protocol.** Each new server request bumps the protocol (4 since
+  `server reboot`), and a version mismatch gives a clear message.
 - **Platforms.** macOS and Linux; WSL counts as Linux.
 
 ## Decisions needed

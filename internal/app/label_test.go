@@ -20,6 +20,7 @@ func TestServerLabel(t *testing.T) {
 		{app.Connection{Host: "192.0.2.7"}, dev, "192.0.2.7"},
 		{app.Connection{}, prod, "203.0.113.10"},
 		{app.Connection{Host: "192.0.2.7"}, prod, "192.0.2.7"},
+		{app.Connection{Lima: "cv-prod"}, prod, "cv-prod"},
 	} {
 		f := &app.Factory{Conn: c.conn}
 		if got := f.ServerLabel(c.e); got != c.want {
