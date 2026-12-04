@@ -50,7 +50,7 @@ func Plan(ctx context.Context, f *app.Factory, envs []string) ([]*Target, error)
 				errs[i] = fmt.Errorf("%s: %w", t.Environment, err)
 				return
 			}
-			t.session, t.server, t.Server = s, srv, srv.Name
+			t.session, t.server, t.Server = s, srv, f.ServerLabel(t.Compiled.Env)
 			if t.Plan, err = s.Plan(ctx, srv, t.Compiled.Manifest); err != nil {
 				errs[i] = fmt.Errorf("%s: %w", t.Environment, err)
 			}

@@ -158,7 +158,7 @@ type applyStep struct {
 // Server in up).
 func startApply(f *app.Factory, label string, t *ops.Target) *applyStep {
 	n := t.Changes()
-	return &applyStep{step: f.IO.UI.Start(label, fmt.Sprintf("%d changes to %s", n, serverLabel(f, t))), plan: t.Plan, total: n}
+	return &applyStep{step: f.IO.UI.Start(label, fmt.Sprintf("%d changes to %s", n, t.Server)), plan: t.Plan, total: n}
 }
 
 func (a *applyStep) event(e engine.Event) {

@@ -145,6 +145,18 @@ func (e sudoExec) Run(ctx context.Context, argv []string, stdin io.Reader, stdou
 	return e.Exec.Run(ctx, argv, stdin, stdout, stderr)
 }
 
+// ServerLabel names e's server for people: the address Trellis connects
+// to, or development's VM by its name.
+func (f *Factory) ServerLabel(e *config.Environment) string {
+	switch {
+	case f.Conn.Host != "":
+		return f.Conn.Host
+	case e.Host != "":
+		return e.Host
+	}
+	return f.DevVM(e)
+}
+
 // DevVM is development's VM: --lima, or the project's own (trellis up).
 func (f *Factory) DevVM(e *config.Environment) string {
 	if f.Conn.Lima != "" {

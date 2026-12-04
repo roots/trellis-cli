@@ -175,15 +175,6 @@ func fileArea(p string) (area, name string) {
 	return path.Dir(p), path.Base(p)
 }
 
-// serverLabel names an environment's server for people: the development
-// VM by its name, others by their host.
-func serverLabel(f *app.Factory, t *ops.Target) string {
-	if e := t.Compiled.Env; e.Host == "" && f.Conn.Host == "" {
-		return f.DevVM(e)
-	}
-	return t.Server
-}
-
 // printPlan prints one environment's plan.
 func printPlan(f *app.Factory, t *ops.Target) {
 	th := f.IO.UI.OutTheme
@@ -192,7 +183,7 @@ func printPlan(f *app.Factory, t *ops.Target) {
 	if p.Generation > 1 {
 		gen = fmt.Sprintf("generation %d → %d", p.Generation-1, p.Generation)
 	}
-	head := th.Bold(t.Environment) + th.Dim(fmt.Sprintf(" %s %s %s %s", th.Dot(), serverLabel(f, t), th.Dot(), gen))
+	head := th.Bold(t.Environment) + th.Dim(fmt.Sprintf(" %s %s %s %s", th.Dot(), t.Server, th.Dot(), gen))
 	if p.Empty() {
 		result(f, "%s", head)
 		result(f, "  %s no changes %s", th.OK(), th.Dim(fmt.Sprintf("(%d up to date)", p.Unchanged)))

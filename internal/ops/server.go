@@ -29,5 +29,5 @@ func ServerUpdate(ctx context.Context, f *app.Factory, env string, onEvent func(
 	if err != nil {
 		return nil, err
 	}
-	return &Updated{Environment: env, Server: srv.Name, UpgradeResult: res}, nil
+	return &Updated{Environment: env, Server: f.ServerLabel(c.Env), UpgradeResult: res}, nil
 }

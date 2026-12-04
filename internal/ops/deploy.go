@@ -103,16 +103,16 @@ func Deploy(ctx context.Context, f *app.Factory, e *config.Environment, site con
 	}
 	spec := deploy.Spec(e, site, art, st.Release(e, site), deploy.Commands{Release: rel, After: after}, f.Now())
 
-	upload := ui.Start("Upload", fmt.Sprintf("%s to %s", sizeOf(len(art.Data)), e.ServerName()))
+	upload := ui.Start("Upload", fmt.Sprintf("%s to %s", sizeOf(len(art.Data)), f.ServerLabel(e)))
 	s, srv, err := f.Session(ctx, e, app.Deployer)
 	if err != nil {
-		upload.Fail("couldn't connect to " + e.ServerName())
+		upload.Fail("couldn't connect to " + f.ServerLabel(e))
 		return nil, err
 	}
 	var release *releaseStep
 	res, err := s.Deploy(ctx, srv, remote.Artifact{Data: art.Data, SHA256: art.SHA256, Path: art.RemotePath()}, spec, func(ev engine.Event) {
 		if release == nil {
-			upload.Done(fmt.Sprintf("%s to %s", sizeOf(len(art.Data)), srv.Name))
+			upload.Done(fmt.Sprintf("%s to %s", sizeOf(len(art.Data)), f.ServerLabel(e)))
 			release = &releaseStep{step: ui.Start("Release", spec.ID)}
 		}
 		release.event(ev)
@@ -126,7 +126,7 @@ func Deploy(ctx context.Context, f *app.Factory, e *config.Environment, site con
 		return nil, err
 	}
 	release.done(res.To)
-	d := &Deployed{Environment: e.Name, Site: site.Name, Server: srv.Name, Release: res.To, Commit: art.Commit, Described: described,
+	d := &Deployed{Environment: e.Name, Site: site.Name, Server: f.ServerLabel(e), Release: res.To, Commit: art.Commit, Described: described,
 		From: src.From, Replaced: res.From, Files: art.Files, Bytes: len(art.Data), Warnings: art.Warnings}
 	if res.From != "" {
 		if n, ok := deploy.CommitsSince(ctx, repo, res.From, art.Commit); ok {
@@ -323,10 +323,10 @@ func Rollback(ctx context.Context, f *app.Factory, e *config.Environment, site c
 	if err := notDevelopment(e); err != nil {
 		return nil, err
 	}
-	step := f.IO.UI.Start("Rollback", site.Name+" on "+e.ServerName())
+	step := f.IO.UI.Start("Rollback", site.Name+" on "+f.ServerLabel(e))
 	s, srv, err := f.Session(ctx, e, app.Deployer)
 	if err != nil {
-		step.Fail("couldn't connect to " + e.ServerName())
+		step.Fail("couldn't connect to " + f.ServerLabel(e))
 		return nil, err
 	}
 	units := stacks.Get(site.Type).Release(e, site).Units
@@ -337,7 +337,7 @@ func Rollback(ctx context.Context, f *app.Factory, e *config.Environment, site c
 		return nil, err
 	}
 	step.Done(res.From + " → " + res.To)
-	return &RolledBack{Environment: e.Name, Site: site.Name, Server: srv.Name, From: res.From, To: res.To}, nil
+	return &RolledBack{Environment: e.Name, Site: site.Name, Server: f.ServerLabel(e), From: res.From, To: res.To}, nil
 }
 
 // notDevelopment refuses releases in development, which serves the sites

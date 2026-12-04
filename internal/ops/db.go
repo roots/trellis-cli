@@ -74,7 +74,7 @@ func OpenDBTunnel(ctx context.Context, f *app.Factory, e *config.Environment, s 
 	for {
 		select {
 		case err := <-done:
-			return fmt.Errorf("the tunnel to %s: %w", e.ServerName(), err)
+			return fmt.Errorf("the tunnel to %s: %w", f.ServerLabel(e), err)
 		case <-ctx.Done():
 			return nil
 		default:
@@ -84,7 +84,7 @@ func OpenDBTunnel(ctx context.Context, f *app.Factory, e *config.Environment, s 
 			break
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("the tunnel to %s isn't up after 20s", e.ServerName())
+			return fmt.Errorf("the tunnel to %s isn't up after 20s", f.ServerLabel(e))
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -98,7 +98,7 @@ func OpenDBTunnel(ctx context.Context, f *app.Factory, e *config.Environment, s 
 		if ctx.Err() != nil || err == nil {
 			return nil
 		}
-		return fmt.Errorf("the tunnel to %s closed: %w", e.ServerName(), err)
+		return fmt.Errorf("the tunnel to %s closed: %w", f.ServerLabel(e), err)
 	}
 }
 

@@ -98,7 +98,7 @@ func Logs(ctx context.Context, f *app.Factory, e *config.Environment, s config.S
 		err := ep.SSH.Interactive(ctx, t, "/", argv, false, nil, lw, &errb)
 		lw.flush()
 		if err != nil && ctx.Err() == nil {
-			return fmt.Errorf("%s: %w: %s", e.ServerName(), err, strings.TrimSpace(errb.String()))
+			return fmt.Errorf("%s: %w: %s", f.ServerLabel(e), err, strings.TrimSpace(errb.String()))
 		}
 		return nil
 	}
@@ -120,7 +120,7 @@ func Logs(ctx context.Context, f *app.Factory, e *config.Environment, s config.S
 		err = ep.SSH.OwnConnection().Interactive(ctx, t, "/", append([]string{"sh", "-c", untilClosed, "sh"}, argv...), false, r, lw, &errb)
 		lw.flush()
 		if err != nil && ctx.Err() == nil {
-			return fmt.Errorf("%s: %w: %s", e.ServerName(), err, strings.TrimSpace(errb.String()))
+			return fmt.Errorf("%s: %w: %s", f.ServerLabel(e), err, strings.TrimSpace(errb.String()))
 		}
 		return nil
 	}
