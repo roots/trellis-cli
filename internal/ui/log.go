@@ -14,10 +14,11 @@ import (
 // details, which the screen shows only in part. When a command fails, its
 // path is what to look at.
 type Log struct {
-	mu   sync.Mutex
-	f    *os.File
-	path string
-	now  func() time.Time
+	mu    sync.Mutex
+	f     *os.File
+	path  string
+	now   func() time.Time
+	lines int
 }
 
 // OpenLog starts a log in dir named after the command (apply-production),
@@ -73,6 +74,20 @@ func (l *Log) Printf(format string, args ...any) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	fmt.Fprintf(l.f, "%s %s\n", l.now().Format("15:04:05.000"), fmt.Sprintf(format, args...))
+	l.lines++
+}
+
+// Lines is how many lines it has.
+func (l *Log) Lines() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.lines
+}
+
+// Remove closes and deletes the log: for runs that had nothing to keep.
+func (l *Log) Remove() error {
+	_ = l.Close()
+	return os.Remove(l.path)
 }
 
 // Close closes the file.

@@ -200,10 +200,11 @@ func size(n int64) string { return ui.Size(n) }
 // contentStep shows a database being copied as one step: how much has
 // arrived, and what the server is doing with it.
 type contentStep struct {
-	step  *ui.Step
-	mu    sync.Mutex
-	bytes int64
-	last  string
+	step   *ui.Step
+	mu     sync.Mutex
+	bytes  int64
+	events int
+	last   string
 }
 
 // startContent starts the step (nil when there's no screen to show it on,
@@ -227,6 +228,7 @@ func (c *contentStep) event(e engine.Event) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.last = e.Target
+	c.events++
 	if e.Message != "" {
 		c.last += " (" + e.Message + ")"
 	}
@@ -247,7 +249,12 @@ func (c *contentStep) done(summary string) { c.step.Done(summary) }
 
 func (c *contentStep) fail() {
 	c.mu.Lock()
-	last := c.last
+	last, started := c.last, c.events > 0
 	c.mu.Unlock()
+	if !started {
+		c.step.Fail("failed")
+		return
+	}
 	c.step.Fail("stopped at " + last)
 }
+

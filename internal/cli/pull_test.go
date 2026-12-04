@@ -206,7 +206,13 @@ func TestDBExportImport(t *testing.T) {
 	e.run("db", "export").want(t, 1, "export needs an environment")
 	e.run("db", "export", "production", "--json").want(t, 1, "no --json")
 	servers["production"].DumpFails = true
-	e.run("db", "export", "production").want(t, 1, "Lost connection", "isn't the whole database")
+	// Compressed, nothing was written yet: there's no partial database to
+	// warn about. Plain, its first line was.
+	failed := e.run("db", "export", "production")
+	failed.want(t, 1, "Lost connection")
+	if failed.out != "" || strings.Contains(failed.err, "isn't the whole database") {
+		t.Errorf("%q\n%s", failed.out, failed.err)
+	}
 	e.run("db", "export", "production", "--plain").want(t, 1, "Lost connection", "isn't the whole database")
 
 	file := filepath.Join(t.TempDir(), "db.sql.zst")

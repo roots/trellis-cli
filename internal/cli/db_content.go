@@ -45,10 +45,14 @@ another environment changes them.`,
 				c = startContent(f, "Export", s.Name+" from "+e.Name)
 				pr = c.progress()
 			}
-			r, err := ops.ExportDB(cmd.Context(), f, e, s, plain, f.IO.Out, pr)
+			out := &countingWriter{w: f.IO.Out}
+			r, err := ops.ExportDB(cmd.Context(), f, e, s, plain, out, pr)
 			if err != nil {
 				if c != nil {
 					c.fail()
+				}
+				if out.n == 0 {
+					return err
 				}
 				return app.Errorf("%w", err).WithHint("what was written isn't the whole database")
 			}
@@ -161,4 +165,16 @@ func envAndSite(f *app.Factory, args []string, cmd string) (*config.Environment,
 	}
 	s, err := site(e, arg(args, 1), anySite, cmd)
 	return e, s, err
+}
+
+// countingWriter counts what's written through it.
+type countingWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
 }

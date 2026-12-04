@@ -46,6 +46,7 @@ type Screen struct {
 
 	mu      sync.Mutex
 	steps   []*Step // running, in the live area
+	started int     // steps started, ever
 	drawn   []int   // the live area's lines, by width when drawn
 	frame   int
 	partial bool // Err's cursor is mid-line, after a prompt: don't draw
@@ -66,6 +67,14 @@ func NewScreen(o Options) *Screen {
 		o.Err = io.Discard
 	}
 	return &Screen{o: o, OutTheme: Theme{o.OutCaps}, ErrTheme: Theme{o.ErrCaps}}
+}
+
+// Started reports whether any step has started: whether there's been
+// work worth a log.
+func (s *Screen) Started() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.started > 0
 }
 
 // Live reports whether running steps redraw in place.
@@ -300,6 +309,7 @@ func (s *Screen) Start(label, text string) *Step {
 	s.mu.Lock()
 	st := &Step{s: s, label: label, text: text, start: s.o.Now()}
 	s.steps = append(s.steps, st)
+	s.started++
 	s.logf("%s: %s", label, Strip(text))
 	if s.o.GitHubActions && !s.o.Live {
 		_, _ = io.WriteString(s.o.Err, "::group::"+label+" "+oneLine(Strip(text))+"\n")

@@ -40,7 +40,11 @@ func Execute(f *app.Factory, args []string) int {
 	}
 	endStatus(ctx, f, err)
 	if l := f.IO.UI.Log(); l != nil {
-		_ = l.Close()
+		if f.IO.UI.Started() {
+			_ = l.Close()
+		} else {
+			_ = l.Remove() // nothing happened: a mistyped command
+		}
 	}
 	return app.ExitCode(err)
 }
@@ -126,7 +130,7 @@ func printError(f *app.Factory, err error) {
 			fmt.Fprintf(w, "  %s\n", t.Inline(l))
 		}
 	}
-	if l := f.IO.UI.Log(); l != nil {
+	if l := f.IO.UI.Log(); l != nil && f.IO.UI.Started() {
 		fmt.Fprintf(w, "  %s %s\n", t.Dim("Log:"), t.Link("file://"+l.Path(), t.Dim(l.Path())))
 	}
 }
