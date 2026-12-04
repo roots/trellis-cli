@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -72,12 +73,32 @@ func runStatus(cmd *cobra.Command, f *app.Factory, envs []string) error {
 			return err
 		}
 	} else {
-		for i, s := range statuses {
-			if i > 0 {
-				fmt.Fprintln(f.IO.Out)
+		// Environments without a server yet share a line.
+		var none []*ops.EnvStatus
+		printed := false
+		flush := func() {
+			if len(none) == 0 {
+				return
+			}
+			if printed {
+				result(f, "")
+			}
+			printNoServer(f, none)
+			none, printed = nil, true
+		}
+		for _, s := range statuses {
+			if s.State == ops.StateNoServer {
+				none = append(none, s)
+				continue
+			}
+			flush()
+			if printed {
+				result(f, "")
 			}
 			printStatus(f, s)
+			printed = true
 		}
+		flush()
 	}
 	for _, s := range statuses {
 		if !s.OK() {
@@ -90,6 +111,29 @@ func runStatus(cmd *cobra.Command, f *app.Factory, envs []string) error {
 // statusRow is one line of an environment's status.
 type statusRow struct{ label, text string }
 
+// printNoServer prints environments that have no server yet, on one line.
+func printNoServer(f *app.Factory, envs []*ops.EnvStatus) {
+	th := f.IO.UI.OutTheme
+	names := make([]string, len(envs))
+	for i, s := range envs {
+		names[i] = s.Environment
+	}
+	hint := envs[0].Hint
+	if len(envs) > 1 {
+		hint = "set their hosts in trellis.yml"
+	}
+	result(f, "%s%s %s", th.Bold(strings.Join(names, ", ")), th.Dim(" "+th.Dot()+" no server yet"), fix(f, hint))
+}
+
+// fix is what to do about a problem: → and a command, or a sentence.
+func fix(f *app.Factory, hint string) string {
+	th := f.IO.UI.OutTheme
+	if hint == "" {
+		return ""
+	}
+	return th.Command(th.Arrow() + " " + hint)
+}
+
 func printStatus(f *app.Factory, s *ops.EnvStatus) {
 	paint := func(code, text string) string {
 		if !f.IO.Color() {
@@ -97,20 +141,21 @@ func printStatus(f *app.Factory, s *ops.EnvStatus) {
 		}
 		return code + text + ansiReset
 	}
-	header := paint(ansiBold, s.Environment)
+	th := f.IO.UI.OutTheme
+	header := paint(ansiBold, s.Environment) + paint(ansiDim, " "+th.Dot()+" "+strings.TrimPrefix(s.Server, "VM "))
 	switch s.State {
 	case ops.StateNoServer:
-		result(f, "%s  %s", header, paint(ansiDim, "no server yet ("+s.Hint+")"))
+		printNoServer(f, []*ops.EnvStatus{s})
 		return
 	case ops.StateStopped:
-		result(f, "%s  %s isn't running %s", header, s.Server, paint(ansiDim, "(`"+s.Hint+"`)"))
+		result(f, "%s isn't running %s", header, fix(f, s.Hint))
 		return
 	case ops.StateUnreachable:
-		result(f, "%s  %s", header, s.Server)
-		result(f, "  %s %s", paint(ansiRed, "✗"), strings.ReplaceAll(s.Error, "\n", "\n    "))
+		result(f, "%s", header)
+		result(f, "  %s %s", paint(ansiRed, th.Fail()), strings.ReplaceAll(s.Error, "\n", "\n    "))
 		return
 	}
-	result(f, "%s  %s", header, s.Server)
+	result(f, "%s", header)
 
 	rows := []statusRow{}
 	for _, r := range s.Sites {
@@ -146,7 +191,7 @@ func printStatus(f *app.Factory, s *ops.EnvStatus) {
 				text = paint(ansiYellow, text)
 			}
 			if p.Hint != "" {
-				text += paint(ansiDim, " (`"+p.Hint+"`)")
+				text += " " + fix(f, p.Hint)
 			}
 			result(f, "    %s  %s", strings.Repeat(" ", width), text)
 		}
@@ -161,15 +206,20 @@ func siteText(f *app.Factory, r ops.SiteReport) string {
 	case resp.Error != "":
 		parts = append(parts, "no response")
 	default:
-		answer := fmt.Sprintf("%d in %s", resp.Status, shortDuration(time.Duration(resp.Millis)*time.Millisecond))
+		answer := fmt.Sprint(resp.Status)
 		if resp.Location != "" {
-			answer += " to " + resp.Location
+			loc := resp.Location
+			// On the site itself, its path says enough.
+			if u, err := url.Parse(loc); err == nil && u.Path != "" && strings.HasPrefix(loc, strings.TrimSuffix(r.URL, "/")) {
+				loc = u.RequestURI()
+			}
+			answer += " → " + loc
 		}
-		parts = append(parts, answer)
+		parts = append(parts, answer, shortDuration(time.Duration(resp.Millis)*time.Millisecond))
 	}
 	switch {
 	case r.Mounted:
-		parts = append(parts, "source mounted")
+		parts = append(parts, "your files")
 	case r.Release == nil:
 		parts = append(parts, "not deployed")
 	default:
@@ -232,7 +282,7 @@ func updatesText(s *ops.EnvStatus) string {
 
 func serverText(s *ops.EnvStatus) string {
 	sys := s.System
-	parts := []string{sys.OS, "up " + span(time.Duration(sys.Uptime)*time.Second)}
+	parts := []string{ops.OSName(sys.OS), "up " + span(time.Duration(sys.Uptime)*time.Second)}
 	for _, d := range sys.Disks {
 		if d.Size == 0 {
 			continue

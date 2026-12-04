@@ -130,8 +130,8 @@ func statusEnv(t *testing.T) (*env, *testCA) {
 func TestStatus(t *testing.T) {
 	e, ca := statusEnv(t)
 	r := e.run("status", "production")
-	r.want(t, 0, "production  203.0.113.10", "✓ example.com  200 in 182ms · released 2 days ago (abc1234) · certificate valid for 70 days",
-		"✓ trellis.yml  generation 1, applied just now · no changes", "✓ updates      none waiting", "✓ server       ubuntu-24.04 · up 41 days · disk 20% full · 1.5 GB of 2.0 GB memory free")
+	r.want(t, 0, "production · 203.0.113.10", "✓ example.com  200 · 182ms · released 2 days ago (abc1234) · certificate valid for 70 days",
+		"✓ trellis.yml  generation 1, applied just now · no changes", "✓ updates      none waiting", "✓ server       Ubuntu 24.04 · up 41 days · disk 20% full · 1.5 GB of 2.0 GB memory free")
 	if strings.ContainsAny(r.out, "✗!") {
 		t.Errorf("problems on a healthy server:\n%s", r.out)
 	}
@@ -143,7 +143,7 @@ func TestStatus(t *testing.T) {
 	// running, which isn't an error. Nothing else starts it.
 	e.exec = noVM{e.ssh}
 	r = e.run("status")
-	r.want(t, 0, "development  VM trellis-example.com isn't running (`trellis up`)", "production  203.0.113.10")
+	r.want(t, 0, "development · trellis-example.com isn't running → trellis up", "production · 203.0.113.10")
 	// So does trellis alone, in a project.
 	if bare := e.run(); bare.out != r.out {
 		t.Errorf("trellis alone:\n%s\nwant status:\n%s", bare.out, r.out)
@@ -157,9 +157,9 @@ func TestStatus(t *testing.T) {
 	e.net.sites["https://example.com/"] = probe.Response{Status: 502, Duration: 12 * time.Millisecond, Certificates: ca.issue(t, 9, "example.com", "www.example.com")}
 	delete(e.net.dns, "www.example.com")
 	e.run("status", "production").want(t, 1,
-		"✗ example.com", "https://example.com/ answers 502 Bad Gateway (`trellis logs production example.com`)",
+		"✗ example.com", "https://example.com/ answers 502 Bad Gateway → trellis logs production example.com",
 		"the certificate expires in 9 days, and should have renewed at 30", "www.example.com doesn't resolve",
-		"✗ server", "php8.4-fpm.service failed (`trellis logs production --server --level err`)", "/ is 94% full (3.0 GB free)")
+		"✗ server", "php8.4-fpm.service failed → trellis logs production --server --level err", "/ is 94% full (3.0 GB free)")
 
 	e.net.sites["https://example.com/"] = probe.Response{Status: 200, Certificates: ca.issue(t, -3, "example.com", "www.example.com")}
 	e.run("status", "production").want(t, 1, "the certificate expired on 2026-11-28")
@@ -209,7 +209,7 @@ func TestStatusBeforeDNS(t *testing.T) {
 	e.net.dns = map[string][]string{"example.com": {"198.51.100.2"}}
 	e.net.sites["https://example.com/"] = probe.Response{Status: 200, Certificates: selfSigned(t, "example.com", "www.example.com")}
 	e.run("status", "production").want(t, 0, "! example.com", "example.com resolves to 198.51.100.2, not this server",
-		"www.example.com doesn't resolve", "no Let's Encrypt certificate until DNS points at this server; then apply (`trellis apply production`)")
+		"www.example.com doesn't resolve", "no Let's Encrypt certificate until DNS points at this server; then apply → trellis apply production")
 	if got := e.net.sent["https://example.com/"]; got != "203.0.113.10" {
 		t.Errorf("requested from %s", got)
 	}
@@ -235,7 +235,7 @@ func TestStatusConfig(t *testing.T) {
 	if err := os.WriteFile(path, b, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	e.run("status", "production").want(t, 0, "! trellis.yml", "not applied (`trellis plan production`)")
+	e.run("status", "production").want(t, 0, "! trellis.yml", "not applied → trellis plan production")
 
 	if err := os.WriteFile(filepath.Join(e.dir, "secrets", "production.yml"), []byte("not: [valid"), 0o600); err != nil {
 		t.Fatal(err)
@@ -247,7 +247,7 @@ func TestStatusConfig(t *testing.T) {
 func TestStatusUnreachable(t *testing.T) {
 	e, _ := statusEnv(t)
 	e.ssh.UnknownHostKey = true
-	e.run("status", "production").want(t, 1, "production  203.0.113.10", "✗", "Host key verification failed")
+	e.run("status", "production").want(t, 1, "production · 203.0.113.10", "✗", "Host key verification failed")
 
 	// No project: trellis alone is help.
 	e.dir = t.TempDir()

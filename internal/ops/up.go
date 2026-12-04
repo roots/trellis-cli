@@ -226,12 +226,12 @@ func startVM(ctx context.Context, f *app.Factory, lima devvm.Lima, vm devvm.VM, 
 	if inst == nil {
 		return fail(fmt.Errorf("%s isn't there after starting it", vm.Name))
 	}
-	st.Done(vm.Name + " " + f.IO.UI.ErrTheme.Dim(f.IO.UI.ErrTheme.Dot()+" "+osName(vm.OS)))
+	st.Done(vm.Name + " " + f.IO.UI.ErrTheme.Dim(f.IO.UI.ErrTheme.Dot()+" "+OSName(vm.OS)))
 	return inst, nil
 }
 
-// osName is server.os as people write it: ubuntu-24.04 is Ubuntu 24.04.
-func osName(os string) string {
+// OSName is an OS as people write it: ubuntu-24.04 is Ubuntu 24.04.
+func OSName(os string) string {
 	name, version, _ := strings.Cut(os, "-")
 	if name == "" {
 		return os

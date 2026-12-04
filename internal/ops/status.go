@@ -467,8 +467,11 @@ func problems(f *app.Factory, e *config.Environment, s *EnvStatus) []Problem {
 			days := int(c.NotAfter.Sub(now).Hours() / 24)
 			switch {
 			case r.HTTPS == config.HTTPSSelfSigned && dev:
-				if c.Error != "" {
-					add(LevelWarning, r.Name, "trellis up", "the certificate isn't from this machine's development CA (%s)", c.Error)
+				switch {
+				case strings.Contains(c.Error, "unknown authority"):
+					add(LevelWarning, r.Name, "trellis up", "its certificate is signed by another development CA, not this machine's")
+				case c.Error != "":
+					add(LevelWarning, r.Name, "trellis up", "its certificate isn't valid here: %s", c.Error)
 				}
 			case r.HTTPS == config.HTTPSSelfSigned:
 			case now.After(c.NotAfter):
