@@ -202,7 +202,7 @@ func TestErrors(t *testing.T) {
 
 func TestPlanAndApply(t *testing.T) {
 	e := newEnv(t, "minimal")
-	e.run("plan", "production").want(t, 0, "production: 203.0.113.10", "Run `trellis apply production` to make these changes.")
+	e.run("plan", "production").want(t, 0, "production · 203.0.113.10 · first apply", "→ trellis apply production")
 	e.run("plan", "production", "--exit-code").want(t, 2)
 
 	r := e.run("plan", "production", "--json")

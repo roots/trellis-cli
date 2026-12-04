@@ -242,7 +242,9 @@ func (s *Screen) stepLine(sym, label, text, right string) string {
 	if right != "" {
 		avail -= Width(right) + 2
 	}
-	text = truncate(text, max(avail, 1), t.Ellipsis())
+	if s.o.Live {
+		text = truncate(text, max(avail, 1), t.Ellipsis()) // logs aren't as wide as a terminal
+	}
 	line := left + text
 	if right != "" {
 		line = Pad(line, width-Width(right)) + t.Dim(right)

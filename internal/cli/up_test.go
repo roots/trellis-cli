@@ -225,7 +225,7 @@ func TestUpAndDown(t *testing.T) {
 		t.Errorf("a second up did something:\n%s%s", r.out, r.err)
 	}
 	// Development's commands reach the VM without --lima.
-	e.run("plan", "development").want(t, 0, "development: development 127.0.0.1", "No changes")
+	e.run("plan", "development").want(t, 0, "development · trellis-example.com · generation 1 → 2", "no changes", "No changes")
 	e.run("deploy", "development").want(t, 1, "development serves the sites from your files")
 
 	e.run("down").want(t, 0, "Stopped trellis-example.com.")
