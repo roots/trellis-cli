@@ -127,12 +127,24 @@ The engineering rules:
    case and renders the result. Every use case returns a typed result plus
    next steps, and a renderer prints it for people or as JSON. Tests,
    `--json` and coding agents all go through the same code.
-3. **One output model.**
-   - Results go to stdout.
-   - Progress, spinners and prompts go to stderr.
-   - It detects the terminal and honours `--no-color` and `NO_COLOR`.
+3. **One output model** (built: `internal/ui`, from the output audit).
+   - Results go to stdout; progress, steps and prompts go to stderr.
+   - Trellis speaks with one voice: Lima, Composer and apt are captured,
+     never passed through. A long command is a few steps: on a terminal
+     each redraws in place (spinner, what it's doing, time) and ends as one
+     line; elsewhere steps print plain lines; in GitHub Actions their
+     details go in log groups. Failures show the step's last lines.
+   - Changes are shown by what they do: plans group them (packages, files,
+     services, databases, HTTPS, commands) and say what restarts.
+   - Every command ends the same way: one result line (✓), then next steps
+     ("Undo: …"), then, after a failure, the run's log. Long commands keep
+     one (the last 20); `--verbose` shows steps' details live.
+   - Symbols and colors are fixed (✓ ! ✗ + ~ - ↻ →), with ASCII stand-ins;
+     lines fit the terminal (measured in columns: wide characters, emoji).
+     It honours `--no-color`, `NO_COLOR` and `TERM=dumb`. Plain output keeps
+     the words "Error:" and "warning:", which are easier to look for.
    - Long commands report their status to the terminal (`app.Status`), fed by
-     the same progress lines, prompts and outcomes.
+     the same steps, prompts and outcomes.
    - `--json` prints one document.
 4. **One error model.** A `UserError` carries a message and a fix. The exit
    codes are documented:
