@@ -2,8 +2,10 @@ package app
 
 import (
 	"errors"
+	"io"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPromptsShareInput(t *testing.T) {
@@ -58,5 +60,34 @@ func TestAskCancelsAtEndOfInput(t *testing.T) {
 	s.SetTTY(true)
 	if _, err := s.Ask(Question{Prompt: "Domain"}, false); !errors.Is(err, ErrCancelled) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// Ctrl-C stops a prompt that nobody answers, whatever it asks.
+func TestPromptsInterrupted(t *testing.T) {
+	for name, ask := range map[string]func(*IOStreams) error{
+		"confirm": func(s *IOStreams) error { return s.Confirm("OK?", false) },
+		"name":    func(s *IOStreams) error { return s.ConfirmName("Sure?", "production", false) },
+		"ask":     func(s *IOStreams) error { _, err := s.Ask(Question{Prompt: "PHP", Default: "8.4"}, false); return err },
+		"choose":  func(s *IOStreams) error { _, err := s.Choose("Which?", []string{"a", "b"}, false); return err },
+	} {
+		s, _, _, _ := Test()
+		s.SetTTY(true)
+		never, w := io.Pipe()
+		s.In = never
+		interrupted := make(chan struct{})
+		s.Interrupted = interrupted
+		time.AfterFunc(20*time.Millisecond, func() { close(interrupted) })
+		done := make(chan error, 1)
+		go func() { done <- ask(s) }()
+		select {
+		case err := <-done:
+			if !errors.Is(err, ErrCancelled) {
+				t.Errorf("%s: %v", name, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Errorf("%s: still waiting", name)
+		}
+		_ = w.Close()
 	}
 }

@@ -134,7 +134,10 @@ func (s *IOStreams) readLine() (string, error) {
 	if s.in == nil {
 		s.in = bufio.NewReader(s.In)
 	}
-	line, err := s.in.ReadString('\n')
+	line, err := s.await(func() (string, error) { return s.in.ReadString('\n') })
+	if errors.Is(err, ErrCancelled) {
+		fmt.Fprintln(s.ErrOut) // after ^C
+	}
 	if errors.Is(err, io.EOF) && line != "" {
 		err = nil
 	}

@@ -27,6 +27,8 @@ type IOStreams struct {
 	// in buffers In for prompts, shared so one prompt never reads ahead
 	// into the next one's answer.
 	in *bufio.Reader
+	// Interrupted is closed by Ctrl-C, which stops a prompt.
+	Interrupted <-chan struct{}
 }
 
 // System is the process's own streams.
@@ -74,7 +76,38 @@ func (s *IOStreams) ReadSecret(prompt string) (string, error) {
 		return "", errors.New("a passphrase is needed, but there's no terminal to ask in (set TRELLIS_AGE_KEY or TRELLIS_AGE_KEY_FILE)")
 	}
 	fmt.Fprint(s.ErrOut, prompt+" ")
-	b, err := term.ReadPassword(int(f.Fd()))
+	fd := int(f.Fd())
+	echoing, err := term.GetState(fd)
+	if err != nil {
+		return "", err
+	}
+	answer, err := s.await(func() (string, error) {
+		b, err := term.ReadPassword(fd)
+		return string(b), err
+	})
+	if errors.Is(err, ErrCancelled) {
+		_ = term.Restore(fd, echoing) // ReadPassword is still waiting
+	}
 	fmt.Fprintln(s.ErrOut)
-	return string(b), err
+	return answer, err
+}
+
+// await runs a read that blocks until someone answers, or presses Ctrl-C:
+// then it's ErrCancelled.
+func (s *IOStreams) await(read func() (string, error)) (string, error) {
+	type answer struct {
+		text string
+		err  error
+	}
+	got := make(chan answer, 1)
+	go func() {
+		text, err := read()
+		got <- answer{text, err}
+	}()
+	select {
+	case a := <-got:
+		return a.text, a.err
+	case <-s.Interrupted:
+		return "", ErrCancelled
+	}
 }

@@ -28,6 +28,7 @@ var groups = []*cobra.Group{
 func Execute(f *app.Factory, args []string) int {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
+	f.IO.Interrupted = ctx.Done()
 	root := NewRoot(f)
 	root.SetArgs(args)
 	err := root.ExecuteContext(ctx)
