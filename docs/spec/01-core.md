@@ -35,6 +35,8 @@ A conforming host MUST run Debian or Ubuntu Linux with:
 - `apt-get` and `dpkg-query`;
 - `systemd` (`systemctl`, `systemd-sysusers`, `systemd-tmpfiles`).
 
+How the host is provisioned (cloud instance, bare metal, or VM) is out of scope.
+
 Core convergence operations (`plan`, `apply`) MUST execute with root privileges
 (`euid == 0`). Unprivileged extension modes MAY execute as non-root users under
 named secondary locks (Section 10.2).
@@ -158,9 +160,10 @@ Manages an `apt` package. Default phase: `"packages"`. `name` MUST equal
 - `name` (string, REQUIRED): Debian package name.
 - `version` (string, OPTIONAL): Exact package version pin (`<name>=<version>`).
   When omitted, any installed version satisfies the resource.
-- **Observe:** Single batched `dpkg-query` across all desired and previously
-  owned packages. A package counts as installed when its status prefix is `ii`
-  or `hi`.
+- **Observe:** Single batched `dpkg-query` (`${db:Status-Abbrev}`) across all
+  desired and previously owned packages. A package counts as installed when its
+  trimmed status is `ii` (install/installed) or `hi` (hold/installed) with no
+  error flag.
 - **Apply:** All created and updated packages in a phase MUST be installed in a
   single `apt-get install` transaction with non-interactive options
   (`DEBIAN_FRONTEND=noninteractive`, `--force-confdef`, `--force-confold`).
@@ -502,7 +505,7 @@ Locks use non-blocking `flock(LOCK_EX | LOCK_NB)`:
 ## 11. Stateless Agent Wire Protocol
 
 The agent is a static executable invoked with no resident daemon. The client
-opens a stdio pipe (over SSH, Lima, or local exec), sends one newline-terminated
+opens a stdio pipe (over SSH or local exec), sends one newline-terminated
 JSON request on `stdin`, and reads NDJSON messages on `stdout`.
 
 ### 11.1 Request envelope

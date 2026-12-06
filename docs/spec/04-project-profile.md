@@ -208,8 +208,7 @@ long as secret tainting produces the same `overlay/v1` tuple.
 
 ### Local development target
 The reference CLI MAY provide a local development workflow (`up` and `down`)
-running a local Linux VM (such as Lima) that converges the same `core/v1`
-Manifest:
+running a local Linux VM or host that converges the same `core/v1` Manifest:
 - Mounts app source directories at `<app_root>/<app>/current`.
 - Signs local TLS certificates with a locally trusted development CA.
 - Manages local `/etc/hosts` entries and an optional local mail catcher.
