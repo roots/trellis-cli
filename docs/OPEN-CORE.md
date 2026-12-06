@@ -1,175 +1,206 @@
 # Open Core Specification and Layered Architecture
 
-Status: architecture plan. Initial prototype work starts in this repository on
-the `rewrite` branch, with strict layer boundaries ready for extraction into a
-new standalone GitHub organization and repository. `trellis-cli` 2.0 will then
-be built on top of that open core.
+Status: Architecture plan. Initial prototype work starts on the `rewrite`
+branch in this repository with explicit layer boundaries. After validation,
+Layers 0 through 2 will move to a standalone GitHub organization and
+repository. `trellis-cli` 2.0 will import that open core as a dependency.
 
-The layer specifications live in [`docs/spec/`](spec/README.md).
+The layer specifications are in [`docs/spec/`](spec/README.md).
 
-## Motivation
+## Position in the Landscape
 
-The `rewrite` branch replaces Ansible with a minimal, filesystem-and-systemd
-software configuration management (SCM) engine for Ubuntu and Debian:
+Server management tools usually force a tradeoff between imperative scripts,
+heavy configuration management ecosystems, container platforms, or non-standard
+operating systems:
 
-- whole files with single ownership per path;
-- `systemd` (`sysusers`, `tmpfiles`, units, drop-ins, timers, Quadlet, sandbox)
-  for identity, directories, services, and jobs;
-- pure compilation to a closed Manifest IR;
-- a stateless, content-addressed agent over stdio/SSH with generations, plan
-  hashes, and checked file rollbacks.
+- **Task runners (Ansible, Pyinfra):** Agentless SSH on standard Linux, but
+  imperative. Removing a task leaves host state behind. Dry-run checks drift
+  from real execution, and task-by-task SSH round-trips are slow.
+- **Classic CM (Puppet, Chef, Salt):** Declarative convergence, but with
+  resident daemons or heavy runtimes, large custom DSLs, dependency graphs,
+  and partial file edits.
+- **Container deployers (Docker with Kamal, Dokku, Coolify):** Atomic app
+  switches and rollbacks, but require image builds, a container registry, and
+  a second OS userland that bypasses distro `unattended-upgrades`.
+- **Functional and image OSes (NixOS, `bootc`):** Pure offline compilation,
+  generations, and exact pruning, but leave stock Debian/Ubuntu, FHS, and
+  `apt` behind.
 
-Today that engine lives inside `trellis-cli` alongside WordPress and web-site
-assumptions. Separating it into an **open core specification** with clear
-layers lets:
+This open core applies pure offline compilation, generations, and automatic
+pruning directly to stock Debian and Ubuntu with `apt`, `systemd`, and whole
+files. There is no resident daemon, no custom DSL, and no container image
+layer.
 
-1. the core engine and filesystem/systemd authoring model stand alone as an
-   app-agnostic, multi-language specification (with a Go reference
-   implementation);
-2. "sites" be reframed as an optional, composable **apps** layer on top of the
-   host core;
-3. `trellis-cli` 2.0 become a thin, WordPress-first product layer on top of the
-   open core.
+Key properties:
+
+- **Minimal primitives:** Five OS primitives in Layer 0, whole files only, and
+  path-derived rules for Debian/Ubuntu and `systemd`.
+- **Alternative to containers:** Atomic releases, `systemd` sandboxing,
+  blue-green zero-downtime switching on local ports, and distro security
+  updates via `unattended-upgrades`.
+- **Built for coding agents and operators:** Standard Linux config formats,
+  offline strict validation, exact dry-run plans with file diffs and
+  compare-and-swap plan hashes, lockfiles, typed wire errors, and checked
+  rollbacks.
+- **Fast execution:** Single SSH round-trip per run through a content-addressed
+  static agent binary, batched system queries, and optional package prefetch
+  and deferred daemon starts.
 
 ## Four Layers
 
 ```
 Layer 3: Product / Domain (trellis-cli 2.0)
-  WordPress app type, `trellis.yml` / `sites:` adapter, `wp`, `new`, `init`,
-  `pull`, DB content streaming + PHP serialization rewrite
-─────────────────────────────────────────────────────────────────────────────
-Layer 2: Apps & Releases (docs/spec/03-apps.md)
-  `apps:` model, atomic releases and rollbacks, app sandbox, composable
-  capabilities (ingress, database, runtime, env, dev VM), standard providers
-  (`acme`, `mariadb`, `postgres`)
-─────────────────────────────────────────────────────────────────────────────
-Layer 1: Host Overlay, Modules & Project Profile
-  (docs/spec/02-overlay.md + docs/spec/04-project-profile.md)
-  `files/` overlays, extensible OS path-derived rules, composable Host Builder
-  modules (identity, ssh, firewall, fail2ban, swap, journald, updates, mail),
-  reference YAML merge rule, `keys/`, age `secrets/`, lockfile
-─────────────────────────────────────────────────────────────────────────────
-Layer 0: Open Core Spec — Host Convergence (docs/spec/01-core.md)
-  Manifest JSON IR (5 core primitives + Provider extension envelope),
-  6-phase Observe/Plan/Apply lifecycle, generations & redaction, host locks,
-  stateless Agent stdio protocol (+ Mode extension envelope & chunk framing)
+  WordPress app type, PHP language pack, `trellis.yml` / `sites:` adapter,
+  fail2ban module, `wp`, `new`, `init`, `pull`, DB streaming + PHP rewrite
+-----------------------------------------------------------------------------
+Layer 2: Apps, Releases, Multi-Host, Standard Providers (docs/spec/03-apps.md)
+  App layout and sandbox, multi-process apps (`web`, `workers`, `jobs`),
+  small multi-host topologies (`hosts` + `roles`), atomic `release/deploy`
+  and `release/rollback` (`reload`, `restart`, `blue-green`), runtime-agnostic
+  capabilities (`ingress`, `database`, `cache`, `runtime`, `env`), standard
+  providers (`acme`, `mariadb`, `postgres`)
+-----------------------------------------------------------------------------
+Layer 1: Host Overlay, Modules, Project Profile
+  (docs/spec/02-overlay.md, docs/spec/04-project-profile.md)
+  Ordered `files/` overlays, extensible Debian/Ubuntu + `systemd` path rules,
+  Host Builder modules (`identity`, `ssh`, `firewall`, `swap`, `journald`,
+  `updates`, `mail`), optional `host/upgrade` and `host/reboot` agent modes,
+  reference YAML merge rule, `keys/`, age `secrets/`, lockfile, local dev VM
+-----------------------------------------------------------------------------
+Layer 0: Core Convergence Specification (docs/spec/01-core.md)
+  Manifest JSON IR (5 core primitives + single-pass Provider envelope),
+  6-phase Observe/Plan/Apply lifecycle, generations and redaction, host locks,
+  pure NDJSON Agent wire protocol (`plan`, `apply`, `status`) + extension modes
 ```
 
-Imports and dependencies flow strictly downward. Layer 0 knows nothing about
-YAML, templates, apps, HTTP, databases, or WordPress.
+Dependencies point downward only. Layer 0 has no knowledge of YAML, templates,
+overlays, apps, multi-host topologies, HTTP, databases, or WordPress.
 
 ## Settled Architectural Decisions
 
-### 1. Core primitives: 5 OS primitives + compiled-in Providers
-Layer 0 defines five closed OS primitives: `package`, `file`, `download`,
-`unit`, and `exec`.
+### 1. Five core primitives plus single-pass compiled-in Providers
+Layer 0 defines five OS primitives: `package`, `file`, `download`, `unit`, and
+`exec`.
 
-Complex stateful resources that require safe secret handling, path ownership
-coordination, batched observation, or multi-step lifecycles (`mariadb/*`,
-`postgres/*`, `acme/cert`) are **not** baked into Layer 0 and are **not**
-squeezed into shell `exec` scripts. Instead, Layer 0 defines an extension
-resource envelope (`kind: "<namespace>/<type>"`) and a compiled-in `Provider`
-contract.
+- `download` verifies SHA-256 and supports per-architecture URLs and optional
+  `.tar.gz` single-file extraction (`member`). It does not parse OpenPGP
+  keyrings on the host; APT signing keys are verified offline and delivered as
+  plain `file` resources.
+- `exec` stays minimal (command, inputs, redacted env, never pruned).
+- Stateful domains that need safe secret quoting, batched observation, or path
+  ownership coordination (`acme`, `mariadb`, `postgres`) use Layer 0's
+  extension resource envelope (`<namespace>/<type>`) and single-pass `Provider`
+  interface (`Observe`, `Diff`, `PrunePolicy`, `Apply`, `Prune`, `OwnedPaths`).
+- `Provider` has no pre-service `Prepare()` hook. Single-purpose lifecycle
+  hooks are avoided; `acme/cert` works single-pass by keeping port 80 ACME
+  ingress live during `services` and activating HTTPS in `post`.
+- Providers are compiled into the static agent binary through an explicit
+  registry (no dynamic plugins, no `init()`).
 
-- Core `exec` stays small and simple (no `check` / `prune` mini-DSL).
-- Layer 0 has zero MariaDB, certbot, or web dependencies.
-- Product CLIs embed their own static agent binary compiled with the exact
-  providers they emit; the agent handshake verifies required provider
-  namespaces before observing or changing the host.
+### 2. Six linear phases
+Layer 0 uses six linear phases with no arbitrary dependency graph:
 
-### 2. Execution lifecycle: 6 fixed phases + optional `Provider.Prepare`
-Layer 0 uses six linear OS phases instead of an arbitrary dependency graph:
+1. `repos`: APT keys and sources, then `apt-get update`.
+2. `packages`: single `apt-get` transaction.
+3. `identity`: `sysusers.d` and `tmpfiles.d`, then `systemd-sysusers` and
+   `systemd-tmpfiles`.
+4. `files`: config files, unit files, downloads, then `daemon-reload` and
+   `sysctl`.
+5. `services`: reconcile `unit` states, prune removed resources in reverse
+   phase order (`post` to `repos`), and flush deferred unit reloads/restarts
+   with `check` commands and file rollback on failure.
+6. `post`: stateful providers and user `exec` resources, followed by flushing
+   any unit notifications triggered in `post`.
 
-1. `repos` — apt keys and sources -> `apt-get update`
-2. `packages` — single apt transaction (`policy-rc.d` defers daemon starts)
-3. `identity` — `sysusers.d`, `tmpfiles.d` -> `systemd-sysusers`, `systemd-tmpfiles`
-4. `files` — config files, unit files, downloads, and `Provider.Prepare()` -> `daemon-reload`, `sysctl`
-5. `services` — start deferred daemons, reconcile unit states
-   - prune removed resources in reverse phase order (`6 -> 1`)
-   - flush deferred unit reloads/restarts (gated on `check` with file rollback)
-6. `post` — stateful providers (databases, ACME issuance) and user `exec`s
-   - flush any unit reloads/restarts triggered during `post`
+Performance optimizations (`policy-rc.d` deferred daemon starts, parallel
+`.deb` prefetch, generation-1 `--force-unsafe-io`) are non-normative so minimal
+implementations in other languages stay small.
 
-`Provider.Prepare()` solves two-phase resources (such as writing a self-signed
-placeholder before `nginx` starts and issuing an ACME cert in `post` after
-`nginx` reloads) without breaking single path ownership or hardcoding `certbot`
-in the engine.
+### 3. Single extensible NDJSON agent binary
+Layer 0 specifies pure newline-delimited JSON (NDJSON) over stdio with three
+core modes (`plan`, `apply`, `status`), typed error codes with hints,
+capability introspection, and named secondary locks for unprivileged modes.
 
-### 3. Single extensible agent binary (not one binary per layer)
-Layer 0 specifies the stdio JSON-lines protocol, optional length-prefixed
-binary chunk framing, host locks (including unprivileged secondary locks), and
-five core modes (`plan`, `apply`, `status`, `upgrade`, `reboot`).
+Higher layers register extension modes and status probes into the same static
+binary:
 
-Higher layers register extension modes (`<namespace>/<op>`) and status probes
-into the same static `CGO_ENABLED=0` agent binary:
-
-- Layer 2 registers `release/deploy`, `release/rollback`, and release status.
+- Layer 1 registers `host/upgrade` and `host/reboot`.
+- Layer 2 registers `release/deploy`, `release/rollback`, and the `apps` status
+  probe.
 - Layer 3 (`trellis-cli`) registers `content/export`, `content/import`, and
-  `content/undo` (keeping MariaDB dumps and `internal/rewrite` out of Layers 0
-  and 2).
+  `content/undo` (along with optional binary chunk framing for database
+  streams).
 
-Linux enforces privilege boundaries by UID (`root` vs app user), not by binary
-separation, so one binary preserves single-round-trip `status` and single
-upload caching without weakening isolation.
+Linux enforces privileges by UID (`root` vs app user), not by splitting code
+across multiple binaries. One binary keeps single-upload caching and
+single-round-trip `status`.
 
-### 4. Multi-part open spec, implementable in any language
-The open specification is split into independent, versioned documents:
+### 4. Multi-part language-agnostic specification
+The open specification is split into four documents:
 
-- **Normative:** `01-core.md` (Layer 0), `02-overlay.md` (Layer 1a path rules),
-  and `03-apps.md` (Layer 2 apps, releases, and standard providers).
-- **Adaptable profile:** `04-project-profile.md` (Layer 1b YAML config,
-  `keys/`, age `secrets/`, lockfile), so standalone tools and Layer 3 products
-  like `trellis-cli` can specialize user-facing config vocabulary while sharing
-  Layers 0–2.
+- Normative: `01-core.md` (`core/v1`), `02-overlay.md` (`overlay/v1`), and
+  `03-apps.md` (`apps/v1`).
+- Non-normative adaptable profile: `04-project-profile.md` (`profile/v1`).
 
-To support implementations in Go, Rust, Python, TypeScript, and other
-languages, all normative formats avoid Go-specific encodings: RFC 8785 JCS
-canonical JSON hashing, string enum phases, octal mode strings, optional
-`content_base64`, canonical architecture names (`amd64`, `arm64`), RFC 6901
-`sensitive` JSON Pointers, and language-agnostic conformance test vectors.
+All normative wire formats avoid Go-specific encodings: RFC 8785 JCS canonical
+JSON hashing (with no floats in hashed fields), string enum phases, octal mode
+strings, optional `content_base64`, canonical architecture names (`amd64`,
+`arm64`), and RFC 6901 `sensitive` JSON Pointers.
 
-### 5. Prototype in `trellis-cli`, extract to standalone repo
-Initial prototyping happens in this repository so existing unit tests, golden
-manifests, and VM end-to-end tests protect the refactor. One-way layer import
-rules will be enforced by `go list` tests (matching `cmd/trellis-agent/deps_test.go`)
-and verified by a minimal app-agnostic CLI before extracting Layers 0–2 into
-their own GitHub org and repository.
+### 5. Scope boundaries for OS rules and app hosting
+- `02-overlay.md` includes only stock Debian/Ubuntu and `systemd` path rules
+  (`apt`, `sshd`, `sudoers`, `sysctl`, `systemd` units/drop-ins/`[Install]`/
+  `EnvironmentFile=`, `/usr/local/{bin,sbin}`). Legacy `cron`, Podman Quadlets,
+  and `fail2ban` are excluded from the normative spec.
+- `03-apps.md` models runtime-agnostic multi-process apps (`web`, `workers`,
+  `jobs`), small multi-host topologies (`hosts` + `roles` compiled offline into
+  per-host `core/v1` manifests), and three native `systemd` activation
+  strategies (`reload`, `restart`, and `blue-green` zero-downtime slot
+  switching for both deploy and rollback). Language packs (such as PHP) and
+  local dev VMs live above `apps/v1`.
+
+### 6. Prototype in `trellis-cli`, then extract
+Initial refactoring happens on `rewrite` so existing tests and golden manifests
+verify behavior. One-way layer imports will be enforced by `go list` tests
+(matching `cmd/trellis-agent/deps_test.go`) and checked with a standalone
+app-agnostic CLI before moving Layers 0 through 2 into their own repository.
 
 ## Current `rewrite` Couplings to Untangle
 
 | Current Package | Coupling to Remove from Core | Target Layer |
 |---|---|---|
-| `internal/manifest` | `KindDatabase`, `KindDatabaseUser`, `KindCert`, `Roles`, decimal `FileMode`, int `Phase`, Go `json.Marshal` digest | Layer 0 (5 primitives + extension envelope + JCS) |
-| `internal/engine` | `internal/mariadb`, `certbotCmd`, `selfSigned`, `issueCerts()`, `/srv/www/acme`, `/srv/www` in `status.go` | Layer 0 core + Layer 2 `provider/mariadb`, `provider/acme`, status probes |
-| `internal/state` | Hardcoded `/var/lib/trellis` and `deploy.lock` / `content.lock` | Layer 0 parameterized `<namespace>` state dir + named secondary locks |
-| `internal/agent` | Hardcoded `deploy`/`rollback`/`export`/`import`/`undo` modes | Layer 0 core modes + Layer 2 `release/*` + Layer 3 `content/*` |
-| `internal/compile/files.go` | Hardcoded `/etc/nginx/`, `/etc/php/`, `/etc/mysql/` path rules | Layer 1a OS path-rule table + extensible rule registration |
-| `internal/compile/base.go` | Monolithic server baseline + `/srv/www` user layout | Layer 1 composable host modules (`Builder` hooks) |
-| `internal/compile/web.go`, `db.go` | Unconditional nginx and MariaDB for every project | Layer 2 composable capabilities (`ingress`, `database`) |
-| `internal/release` | Hardcoded `Root = "/srv/www"` and `TRELLIS_*` env vars | Layer 2 configurable app root and neutral env prefix |
-| `internal/rewrite`, `internal/content` | Linked directly into `cmd/trellis-agent` via core `agent` | Layer 3 `trellis-cli` agent extension |
+| `internal/manifest` | `KindDatabase`, `KindDatabaseUser`, `KindCert`, `Roles`, decimal `FileMode`, int `Phase`, Go `json.Marshal` digest, `Download.Fingerprints` | Layer 0 (5 primitives, extension envelope, JCS) |
+| `internal/engine` | `internal/mariadb`, `certbotCmd`, `selfSigned`, `issueCerts()`, `openpgp.go`, `/srv/www/acme`, `/srv/www` in `status.go`, `upgrade.go` | Layer 0 core; Layer 1 `host/upgrade`; Layer 2 `provider/mariadb`, `provider/acme`, `apps` probe |
+| `internal/state` | Hardcoded `/var/lib/trellis`, `deploy.lock`, `content.lock` | Layer 0 parameterized `<ns>` state dir and named secondary locks |
+| `internal/agent` | Hardcoded `deploy`, `rollback`, `upgrade`, `reboot`, `export`, `import`, `undo`, and chunk framing in core | Layer 0 NDJSON core (`plan`, `apply`, `status`); Layer 1 `host/*`; Layer 2 `release/*`; Layer 3 `content/*` |
+| `internal/compile/files.go` | Hardcoded `/etc/nginx/`, `/etc/php/`, `/etc/mysql/`, `/etc/fail2ban/`, `/etc/cron.d/`, Quadlets | Layer 1a Debian/Ubuntu + `systemd` table plus `AddPathRule()` |
+| `internal/compile/base.go` | Monolithic server baseline, `fail2ban`, `/srv/www` user layout | Layer 1 composable Host Builder modules; `fail2ban` to Layer 3 |
+| `internal/compile/web.go`, `db.go` | Unconditional nginx and MariaDB on every host | Layer 2 optional capabilities (`ingress`, `database`, `cache`) |
+| `internal/release` | Hardcoded `Root = "/srv/www"`, `TRELLIS_*` env vars, single-slot restart only | Layer 2 configurable `app_root`, neutral env prefix, `blue-green` slot switching |
+| `internal/rewrite`, `internal/content` | Linked directly into core `agent` | Layer 3 `trellis-cli` agent extension |
 
 ## Layer 3: What Stays in `trellis-cli` 2.0
 
-Once Layers 0–2 are extracted, `trellis-cli` becomes a thin WordPress product:
+After Layers 0 through 2 are extracted, `trellis-cli` is a WordPress layer:
 
-- **WordPress app type:** composes Layer 2 `php`, `ingress`, `mariadb`,
-  `sandbox`, `env`, and scheduled jobs with Bedrock nginx rules, WP-Cron timer,
-  WordPress fail2ban jails, generated salts, and `wp core update-db` release
-  upkeep.
+- **PHP and WordPress stacks:** compose Layer 2 `ingress`, `database`,
+  `runtime`, and `env` with PHP-FPM, Composer, Bedrock nginx rules, WP-Cron
+  timers, generated salts, and `wp core update-db` release upkeep.
+- **`fail2ban` module:** SSH and WordPress (`wp-login`, `xmlrpc`) jails plus
+  `/etc/fail2ban/**` path rule.
 - **Config adapter:** `trellis.yml` maps `sites:` to Layer 2 `apps:` with
-  WordPress defaults (`type: wordpress`, root `/srv/www`, `writable: [web/app/uploads]`,
-  state namespace `trellis`).
-- **WordPress commands & agent extension:** `wp`, `new` (Bedrock scaffold),
-  `init` (Bedrock detector), `pull` (database pull + URL rewrite), and the
-  `content/*` agent modes wrapping `internal/rewrite`.
+  WordPress defaults (`type: wordpress`, `app_root: /srv/www`, runtime user
+  `web`, `writable: [web/app/uploads]`, state namespace `trellis`).
+- **WordPress CLI and agent extensions:** `wp`, `new` (Bedrock), `init`
+  (Bedrock detector), `pull` (database pull with URL rewrite), and the
+  `content/*` streaming agent modes wrapping `internal/rewrite`.
 
 ## Open Implementation Questions
 
-- **Project name & default namespace:** placeholder name for the standalone
-  repo, spec URI prefix, and default `/var/lib/<namespace>/` directory.
+- **Project name and default namespace:** name for the standalone repository,
+  spec URI prefix, and default `/var/lib/<namespace>/` directory.
 - **Template engine in Layer 1b:** keep Go `text/template` in the reference
   profile or specify a smaller cross-language template subset.
-- **Release artifact transport:** keep SSH file upload followed by
-  `release/deploy`, or also allow streaming the artifact tarball over the
-  agent's binary chunk framing.
+- **Artifact transfer in `release/deploy`:** keep SSH file upload followed by
+  `release/deploy`, or also allow streaming the release tarball over an
+  optional chunked stream.
