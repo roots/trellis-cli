@@ -40,4 +40,15 @@ func TestMultiProcessAppCapabilities(t *testing.T) {
 	if !strings.Contains(svc.File.Content, "InaccessiblePaths=-/var/lib/shale") {
 		t.Errorf("expected parameterized sandbox in service unit:\n%s", svc.File.Content)
 	}
+	// Verify EnvironmentFile= restart wiring covers Builder-added app units too.
+	envRes := m.Get(manifest.ID{Kind: manifest.KindFile, Name: envPath})
+	var notified []string
+	for _, n := range envRes.Notify {
+		if n.Unit != "" && n.Action == manifest.Restart {
+			notified = append(notified, n.Unit)
+		}
+	}
+	if !strings.Contains(strings.Join(notified, ","), webUnit) || !strings.Contains(strings.Join(notified, ","), workerUnit) {
+		t.Errorf("expected %s and %s notified on env change, got %v", webUnit, workerUnit, notified)
+	}
 }

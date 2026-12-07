@@ -4,9 +4,12 @@
 package release
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"path"
 	"slices"
@@ -33,7 +36,10 @@ type Spec struct {
 	Health   *HealthCheck `json:"health,omitempty"`
 	After    []Command    `json:"after,omitempty"`
 	Env      []string     `json:"env,omitempty"`
-	Keep     int          `json:"keep,omitempty"`
+	// EnvFile is an optional app-relative env file (for example "shared/.env")
+	// loaded into Before, Upkeep, and After command environments.
+	EnvFile string `json:"env_file,omitempty"`
+	Keep    int    `json:"keep,omitempty"`
 }
 
 // RollbackSpec is the apps/v1 payload for release/rollback.
@@ -121,6 +127,9 @@ func (s Spec) Validate() error {
 		if (len(c.Argv) == 0) == (c.Script == "") {
 			return fmt.Errorf("command %q must set exactly one of argv or script", c.Name)
 		}
+	}
+	if s.EnvFile != "" && (path.IsAbs(s.EnvFile) || strings.HasPrefix(path.Clean(s.EnvFile), "..")) {
+		return fmt.Errorf("invalid env_file path %q", s.EnvFile)
 	}
 	if s.Health != nil && (s.Health.URL == "") == (len(s.Health.Command) == 0) {
 		return errors.New("health check must set exactly one of url or command")
@@ -249,6 +258,14 @@ func Activate(ctx context.Context, h host.Host, s Spec, log func(step, detail st
 	}
 	if log == nil {
 		log = func(string, string) {}
+	}
+	if s.EnvFile != "" {
+		if extra, err := loadEnvFile(h, path.Join(s.appDir(), s.EnvFile)); err != nil {
+			return fmt.Errorf("read env_file %s: %w", s.EnvFile, err)
+		} else if len(extra) > 0 {
+			// EnvFile vars come first so explicit s.Env and APP_* override them.
+			s.Env = append(extra, s.Env...)
+		}
 	}
 	prev := Current(ctx, h, s.root(), s.App)
 
@@ -409,6 +426,44 @@ func Rollback(ctx context.Context, h host.Host, spec RollbackSpec, log func(step
 		}
 	}
 	return from, to, nil
+}
+
+func loadEnvFile(h host.Host, p string) ([]string, error) {
+	b, err := h.ReadFile(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var env []string
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
+			q := v[0]
+			v = v[1 : len(v)-1]
+			if q == '"' {
+				v = strings.NewReplacer(`\"`, `"`, `\n`, "\n", `\\`, `\`).Replace(v)
+			} else {
+				v = strings.NewReplacer(`\'`, `'`, `\\`, `\`).Replace(v)
+			}
+		}
+		if k != "" {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env, sc.Err()
 }
 
 func trimOutput(out []byte) string {

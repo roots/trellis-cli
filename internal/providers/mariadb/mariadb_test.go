@@ -94,3 +94,64 @@ func TestMariaDBProviderConvergeAndWarnOnDatabasePrune(t *testing.T) {
 		t.Fatalf("expected db kept and user dropped: dbs=%v users=%v", dbs, users)
 	}
 }
+
+func TestMariaDBRemoteUserPruneUsesLiveCredentials(t *testing.T) {
+	ctx := context.Background()
+	h := hosttest.NewFake()
+	users := map[string]bool{}
+	var dropEnv []string
+	h.OnRun = func(_ context.Context, cmd host.Cmd) ([]byte, bool, error) {
+		if len(cmd.Argv) == 0 || cmd.Argv[0] != "mariadb" {
+			return nil, false, nil
+		}
+		for _, e := range cmd.Env {
+			if strings.Contains(e, manifest.RedactedPrefix) {
+				t.Fatalf("mariadb called with redacted password in env: %v", cmd.Env)
+			}
+		}
+		sql := string(cmd.Stdin)
+		switch {
+		case strings.Contains(sql, "information_schema.SCHEMATA"):
+			var out strings.Builder
+			for u := range users {
+				out.WriteString("user " + u + "\n")
+			}
+			return []byte(out.String()), true, nil
+		case strings.Contains(sql, "CREATE USER IF NOT EXISTS 'old'"):
+			users["old@%"] = true
+		case strings.Contains(sql, "CREATE USER IF NOT EXISTS 'keep'"):
+			users["keep@%"] = true
+		case strings.Contains(sql, "DROP USER IF EXISTS 'old'"):
+			dropEnv = cmd.Env
+			delete(users, "old@%")
+		}
+		return nil, true, nil
+	}
+
+	paths := state.MustPaths("testcore")
+	reg := engine.NewRegistry(NewProvider())
+	remoteSrv := &Server{Host: "db.internal", Port: 3306, User: "admin", Password: "live-admin-password", TLS: true}
+
+	m1 := manifest.New("host1")
+	_ = m1.Add(
+		NewUser("old", "%", "pw1", []string{"app"}, remoteSrv),
+		NewUser("keep", "%", "pw2", []string{"app"}, remoteSrv),
+	)
+	m1.Finalize()
+	obs1, _ := engine.Observe(ctx, h, m1, paths, reg)
+	if _, err := engine.Apply(ctx, h, m1, engine.Compute(m1, obs1, reg), obs1.Previous, engine.Options{Paths: paths, Providers: reg}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Remove "old" while "keep" still carries live remote credentials.
+	m2 := manifest.New("host1")
+	_ = m2.Add(NewUser("keep", "%", "pw2", []string{"app"}, remoteSrv))
+	m2.Finalize()
+	obs2, _ := engine.Observe(ctx, h, m2, paths, reg)
+	if _, err := engine.Apply(ctx, h, m2, engine.Compute(m2, obs2, reg), obs2.Previous, engine.Options{Paths: paths, Providers: reg}); err != nil {
+		t.Fatal(err)
+	}
+	if users["old@%"] || !strings.Contains(strings.Join(dropEnv, " "), "MYSQL_PWD=live-admin-password") {
+		t.Fatalf("expected remote prune with live password: users=%v env=%v", users, dropEnv)
+	}
+}

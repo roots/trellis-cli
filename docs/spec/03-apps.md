@@ -144,6 +144,7 @@ automatically when environment variables or secrets change during `apply`
   },
   "after": [],
   "env": ["APP_ENV=production"],
+  "env_file": "shared/.env",
   "keep": 5
 }
 ```
@@ -156,6 +157,10 @@ The agent MUST reject invalid specs before modifying disk:
 - `artifact` MUST be an absolute path.
 - Every `shared` entry's `path` and `target` MUST be non-empty relative paths
   without `..` traversal.
+- `env_file`, when set, MUST be a relative path without `..` traversal. When
+  present on the host, the agent loads its `KEY=VALUE` entries into the
+  environment of `before`, `upkeep`, and `after` commands before applying
+  `APP_*` and `spec.env`.
 - Every command in `before`, `upkeep`, and `after` MUST set exactly one of
   `argv` (`string[]`) or `script` (`string`). Scripts starting with `#!` run
   through a temporary `0700` file; all others run through `/bin/sh -ec`.
@@ -328,8 +333,9 @@ Optional remote `server`: `{ "host", "port", "user", "password", "sslmode" }`.
   batched `Observe` via `pg_database`; `PrunePolicy` is `Warn` (never drops
   databases).
 - `postgres/role` (phase `"post"`, `sensitive: ["/password", "/server/password"]`):
-  passes `PGPASSWORD` in env and parameterized queries (`psql -v`), never shell
-  interpolation; `Prune` revokes privileges and drops the role when safe.
+  passes `PGPASSWORD` and target secrets in env and reads them via `psql`'s
+  `\getenv` with `:'pw'` SQL literal quoting (never `-v pw=...` in argv or
+  shell interpolation); `Prune` revokes privileges and drops the role when safe.
 
 ---
 

@@ -62,3 +62,31 @@ func TestActivateHealthFailureRollsBack(t *testing.T) {
 		t.Fatalf("expected broken release removed, got %v", removed)
 	}
 }
+
+func TestActivateLoadsEnvFile(t *testing.T) {
+	h := hosttest.NewFake()
+	h.SetFile("/srv/apps/api/shared/.env", "# comment\nDATABASE_URL=\"postgres://u:p@127.0.0.1/db\"\nAPP_KEY='abc'\n", 0o600)
+	var migrateEnv []string
+	h.OnRun = func(_ context.Context, cmd host.Cmd) ([]byte, bool, error) {
+		if len(cmd.Argv) >= 2 && cmd.Argv[0] == "bin/api" && cmd.Argv[1] == "migrate" {
+			migrateEnv = cmd.Env
+		}
+		return nil, true, nil
+	}
+	err := Activate(context.Background(), h, Spec{
+		App:      "api",
+		Root:     "/srv/apps",
+		ID:       "20260103-env",
+		Artifact: "/tmp/api.tar.gz",
+		EnvFile:  "shared/.env",
+		Before:   []Command{{Name: "migrate", Argv: []string{"bin/api", "migrate"}}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"DATABASE_URL=postgres://u:p@127.0.0.1/db", "APP_KEY=abc", "APP_NAME=api"} {
+		if !slices.Contains(migrateEnv, want) {
+			t.Errorf("missing %q in migrate env %v", want, migrateEnv)
+		}
+	}
+}

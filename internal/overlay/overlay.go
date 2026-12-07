@@ -175,20 +175,53 @@ func (c *Compiler) Compile(m *manifest.Manifest, files []File, addPkg func(...st
 		}
 	}
 
-	// Section 5.9: EnvironmentFile= dependency pass across emitted units.
+	// Section 5.9: EnvironmentFile= dependency pass across emitted units and
+	// all managed systemd unit files in m.
 	for _, unit := range slices.Sorted(maps.Keys(started)) {
-		for _, match := range envFileRe.FindAllStringSubmatch(started[unit], -1) {
-			target := m.Get(manifest.ID{Kind: manifest.KindFile, Name: match[1]})
-			if target == nil {
-				continue
-			}
-			restart := manifest.RestartUnit(unit)
-			if !slices.ContainsFunc(target.Notify, func(n manifest.Notify) bool { return n.Key() == restart.Key() }) {
-				target.Notify = append(target.Notify, restart)
-			}
+		wireEnvRefs(m, unit, started[unit])
+	}
+	WireEnvironmentFiles(m)
+	return errs
+}
+
+// WireEnvironmentFiles scans every managed restartable systemd unit file in m
+// (/etc/systemd/system/<unit>, excluding template units containing "@.") for
+// EnvironmentFile= directives and attaches a restart notification for that
+// unit onto any matching managed file resource in m.
+func WireEnvironmentFiles(m *manifest.Manifest) {
+	type unitFile struct {
+		unit    string
+		content string
+	}
+	var units []unitFile
+	for i := range m.Resources {
+		r := &m.Resources[i]
+		if r.Kind != manifest.KindFile || r.File == nil || r.File.Absent || r.File.Content == "" {
+			continue
+		}
+		dir, name := path.Split(r.File.Path)
+		if dir != "/etc/systemd/system/" || strings.Contains(name, "@.") || !hasSuffix(name, restartableSuffixes) {
+			continue
+		}
+		units = append(units, unitFile{unit: name, content: r.File.Content})
+	}
+	slices.SortFunc(units, func(a, b unitFile) int { return strings.Compare(a.unit, b.unit) })
+	for _, u := range units {
+		wireEnvRefs(m, u.unit, u.content)
+	}
+}
+
+func wireEnvRefs(m *manifest.Manifest, unit, content string) {
+	for _, match := range envFileRe.FindAllStringSubmatch(content, -1) {
+		target := m.Get(manifest.ID{Kind: manifest.KindFile, Name: match[1]})
+		if target == nil {
+			continue
+		}
+		restart := manifest.RestartUnit(unit)
+		if !slices.ContainsFunc(target.Notify, func(n manifest.Notify) bool { return n.Key() == restart.Key() }) {
+			target.Notify = append(target.Notify, restart)
 		}
 	}
-	return errs
 }
 
 func (c *Compiler) deniedPrefix(dest string) string {

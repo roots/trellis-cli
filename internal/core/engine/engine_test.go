@@ -191,7 +191,7 @@ func (s *stubProvider) Apply(_ context.Context, h host.Host, a Action) error {
 	}
 	return nil
 }
-func (s *stubProvider) Prune(_ context.Context, h host.Host, r manifest.Resource, claimed func(string) bool) error {
+func (s *stubProvider) Prune(_ context.Context, h host.Host, r manifest.Resource, _ *manifest.Manifest, claimed func(string) bool) error {
 	delete(s.items, r.Name)
 	for _, p := range s.OwnedPaths(&r) {
 		if !claimed(p) {

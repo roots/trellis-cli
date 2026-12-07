@@ -64,7 +64,7 @@ func certFailure(ctx context.Context, f *app.Factory, t *Target, err error) erro
 	return &app.Error{
 		Message: fmt.Sprintf("%s: Let's Encrypt can't issue the certificate for %s until %s %s at this server",
 			t.Environment, joinAnd(away), map[bool]string{true: "it", false: "they"}[len(away) == 1], verb),
-		Hint: fmt.Sprintf("everything else is applied, and a placeholder certificate serves the site until then. Set the DNS records `trellis status %s` lists, then apply again", t.Environment),
+		Hint: fmt.Sprintf("everything else is applied, and port 80 is ready for Let's Encrypt. Set the DNS records `trellis status %s` lists, then apply again", t.Environment),
 		Err:  err,
 	}
 }

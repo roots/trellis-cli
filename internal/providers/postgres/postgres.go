@@ -288,7 +288,7 @@ func (*Provider) Apply(ctx context.Context, h host.Host, a engine.Action) error 
 	return fmt.Errorf("unsupported postgres kind %s", a.Resource.Kind)
 }
 
-func (*Provider) Prune(ctx context.Context, h host.Host, r manifest.Resource, _ func(string) bool) error {
+func (*Provider) Prune(ctx context.Context, h host.Host, r manifest.Resource, desired *manifest.Manifest, _ func(string) bool) error {
 	if r.Kind != KindRole {
 		return nil
 	}
@@ -296,12 +296,20 @@ func (*Provider) Prune(ctx context.Context, h host.Host, r manifest.Resource, _ 
 	if err := r.DecodeSpec(&s); err != nil {
 		return err
 	}
+	srv := s.Server
+	if srv != nil {
+		live := findLiveServer(desired, srv.Host)
+		if live == nil {
+			return fmt.Errorf("cannot prune remote postgres role %s: no live credentials for %s", r.Name, srv.Host)
+		}
+		srv = live
+	}
 	var b strings.Builder
 	for _, db := range s.Databases {
 		fmt.Fprintf(&b, "REVOKE ALL PRIVILEGES ON DATABASE %s FROM %s;\n", Ident(db), Ident(s.Name))
 	}
 	fmt.Fprintf(&b, "DROP ROLE IF EXISTS %s;\n", Ident(s.Name))
-	_, err := h.Run(ctx, Cmd(s.Server, b.String(), nil))
+	_, err := h.Run(ctx, Cmd(srv, b.String(), nil))
 	return err
 }
 

@@ -115,3 +115,33 @@ func TestOSMismatchAndMissingProviderErrors(t *testing.T) {
 		t.Fatalf("expected provider_missing, got err=%v msgs=%+v", err, msgs)
 	}
 }
+
+type dummyMode struct {
+	name string
+	lock LockSpec
+}
+
+func (d dummyMode) Mode() string       { return d.name }
+func (d dummyMode) LockSpec() LockSpec { return d.lock }
+func (d dummyMode) Handle(_ context.Context, _ ModeEnv, _ json.RawMessage) (any, error) {
+	return map[string]bool{"ok": true}, nil
+}
+
+func TestLockAllDispatch(t *testing.T) {
+	h := hosttest.NewFake()
+	paths := state.MustPaths("testcore")
+	var gotLock LockSpec
+	srv := NewServer(paths, nil,
+		WithMode(dummyMode{name: "host/reboot", lock: LockSpec{Kind: LockAll}}),
+		WithLocker(func(ls LockSpec) (func(), error) {
+			gotLock = ls
+			return func() {}, nil
+		}),
+	)
+	if _, err := runReq(t, srv, h, Request{Protocol: Protocol, Mode: "host/reboot"}); err != nil {
+		t.Fatal(err)
+	}
+	if gotLock.Kind != LockAll {
+		t.Fatalf("expected LockAll, got %+v", gotLock)
+	}
+}

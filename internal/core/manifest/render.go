@@ -95,6 +95,10 @@ func (m *Manifest) Render(w io.Writer, withContent bool) {
 				fmt.Fprintf(w, "    │ <binary: %d bytes>\n", len(b))
 				continue
 			}
+			if strings.HasPrefix(r.File.Content, "-----BEGIN PGP PUBLIC KEY BLOCK-----") {
+				fmt.Fprintf(w, "    │ <pgp key: %d bytes>\n", len(r.File.Content))
+				continue
+			}
 			for _, line := range strings.Split(strings.TrimRight(r.File.Content, "\n"), "\n") {
 				fmt.Fprintf(w, "    │ %s\n", line)
 			}

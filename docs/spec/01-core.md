@@ -456,8 +456,9 @@ implicit global registration) and MUST be single-pass:
   data-bearing resources (such as databases) emit a warning instead of deleting
   data.
 - `Apply(ctx, host, action) -> error`
-- `Prune(ctx, host, resource, claimedFn) -> error`: MUST NOT delete any path
-  for which `claimedFn(path)` returns `true`.
+- `Prune(ctx, host, resource, desired, claimedFn) -> error`: receives `desired`
+  so providers managing remote services can resolve live credentials; MUST NOT
+  delete any path for which `claimedFn(path)` returns `true`.
 
 Extension resources MUST list all secret fields in `resource.sensitive` (JSON
 Pointers) so Layer 0 redaction and digest calculation work identically across
@@ -492,9 +493,11 @@ All resources stored in `manifest` and `pending` MUST be redacted.
 
 ### 10.2 Locking rules
 Locks use non-blocking `flock(LOCK_EX | LOCK_NB)`:
-- Root `apply` (and any root extension mode requiring exclusive host access)
-  acquires `apply.lock` and every registered secondary lock marked mutually
-  exclusive with `apply`, in sorted name order to prevent deadlock.
+- Root `apply` acquires `apply.lock` and every registered secondary lock marked
+  mutually exclusive with `apply`, in sorted name order to prevent deadlock.
+- Host-wide disruptive root modes (such as `host/reboot`) use `LockAll`,
+  acquiring `apply.lock` and every registered secondary lock in sorted name
+  order.
 - An unprivileged extension mode opens its secondary lock read-only and takes
   `flock(LOCK_EX | LOCK_NB)`.
 - `status` probes `apply.lock` non-blockingly and releases it immediately. If

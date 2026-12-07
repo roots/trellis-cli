@@ -225,7 +225,7 @@ func (p *Provider) Apply(ctx context.Context, h host.Host, a engine.Action) erro
 	return nil
 }
 
-func (*Provider) Prune(ctx context.Context, h host.Host, r manifest.Resource, claimed func(string) bool) error {
+func (*Provider) Prune(ctx context.Context, h host.Host, r manifest.Resource, _ *manifest.Manifest, claimed func(string) bool) error {
 	var s CertSpec
 	if err := r.DecodeSpec(&s); err != nil {
 		return err

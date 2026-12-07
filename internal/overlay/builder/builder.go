@@ -232,9 +232,12 @@ func (b *Builder) AddCommand(name, run string, watchPaths []string, env map[stri
 	b.Add(ex)
 }
 
-// Finalize flushes shared files, validates, canonicalizes, and returns the manifest.
+// Finalize flushes shared files, wires EnvironmentFile= restart notifications
+// across all managed systemd units, validates, canonicalizes, and returns the
+// manifest.
 func (b *Builder) Finalize(extraOwned ...func(*manifest.Resource) []string) (*manifest.Manifest, error) {
 	b.FlushShared()
+	overlay.WireEnvironmentFiles(b.m)
 	if len(b.errs) > 0 {
 		return nil, errors.Join(b.errs...)
 	}

@@ -91,7 +91,7 @@ func RebootMode() agent.ModeHandler { return rebootHandler{} }
 type rebootHandler struct{}
 
 func (rebootHandler) Mode() string             { return ModeHostReboot }
-func (rebootHandler) LockSpec() agent.LockSpec { return agent.LockSpec{Kind: agent.LockApply} }
+func (rebootHandler) LockSpec() agent.LockSpec { return agent.LockSpec{Kind: agent.LockAll} }
 
 func (rebootHandler) Handle(ctx context.Context, env agent.ModeEnv, _ json.RawMessage) (any, error) {
 	b, err := env.Host.ReadFile("/proc/sys/kernel/random/boot_id")

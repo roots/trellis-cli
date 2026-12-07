@@ -155,14 +155,17 @@ func NewServer(paths state.Paths, providers *engine.Registry, opts ...Option) *S
 		o(s)
 	}
 	if s.locker == nil {
-		var exclusive []string
+		var exclusive, all []string
 		for _, m := range s.modes {
 			ls := m.LockSpec()
-			if ls.Kind == LockSecondary && ls.ExclusiveWithApply && ls.Name != "" {
-				exclusive = append(exclusive, ls.Name)
+			if ls.Kind == LockSecondary && ls.Name != "" {
+				all = append(all, ls.Name)
+				if ls.ExclusiveWithApply {
+					exclusive = append(exclusive, ls.Name)
+				}
 			}
 		}
-		s.locker = NewFileLocker(paths, exclusive)
+		s.locker = NewFileLocker(paths, exclusive, all)
 	}
 	return s
 }

@@ -40,7 +40,7 @@ type Provider interface {
 	Diff(desired *manifest.Resource, observed any, prev *state.Generation) (Op, []string)
 	PrunePolicy(prev *manifest.Resource, desired *manifest.Manifest, observed any) PruneDecision
 	Apply(ctx context.Context, h host.Host, a Action) error
-	Prune(ctx context.Context, h host.Host, r manifest.Resource, claimed func(path string) bool) error
+	Prune(ctx context.Context, h host.Host, r manifest.Resource, desired *manifest.Manifest, claimed func(path string) bool) error
 }
 
 // Registry maps extension provider namespaces to their Provider.

@@ -310,7 +310,7 @@ func (*Provider) Apply(ctx context.Context, h host.Host, a engine.Action) error 
 	}
 }
 
-func (*Provider) Prune(ctx context.Context, h host.Host, r manifest.Resource, _ func(string) bool) error {
+func (*Provider) Prune(ctx context.Context, h host.Host, r manifest.Resource, desired *manifest.Manifest, _ func(string) bool) error {
 	if r.Kind != KindUser {
 		return nil
 	}
@@ -318,7 +318,15 @@ func (*Provider) Prune(ctx context.Context, h host.Host, r manifest.Resource, _ 
 	if err := r.DecodeSpec(&s); err != nil {
 		return err
 	}
-	_, err := h.Run(ctx, Cmd(s.Server, "DROP USER IF EXISTS "+account(s)+";\n"))
+	srv := s.Server
+	if srv != nil {
+		live := findLiveServer(desired, srv.Host)
+		if live == nil {
+			return fmt.Errorf("cannot prune remote database user %s: no live credentials for %s", r.Name, srv.Host)
+		}
+		srv = live
+	}
+	_, err := h.Run(ctx, Cmd(srv, "DROP USER IF EXISTS "+account(s)+";\n"))
 	return err
 }
 

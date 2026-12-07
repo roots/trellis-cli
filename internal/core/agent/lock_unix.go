@@ -18,9 +18,12 @@ type LockKind int
 
 const (
 	LockNone LockKind = iota
-	// LockApply acquires root apply.lock plus all registered exclusive
-	// secondary locks (in sorted order).
+	// LockApply acquires root apply.lock plus all secondary locks marked
+	// ExclusiveWithApply (in sorted order).
 	LockApply
+	// LockAll acquires root apply.lock plus every registered secondary lock
+	// (for host-wide disruptive operations such as reboot).
+	LockAll
 	// LockSecondary acquires a single named secondary lock under
 	// /var/lib/<ns>/locks/<Name>.lock.
 	LockSecondary
@@ -38,12 +41,16 @@ type LockSpec struct {
 type Locker func(LockSpec) (unlock func(), err error)
 
 // NewFileLocker returns a Unix flock-based Locker rooted at paths.
-// exclusiveSecondary lists named secondary locks that LockApply must also
-// acquire (for example "release").
-func NewFileLocker(paths state.Paths, exclusiveSecondary []string) Locker {
-	sec := slices.Clone(exclusiveSecondary)
-	slices.Sort(sec)
-	sec = slices.Compact(sec)
+// exclusiveSecondary lists named secondary locks that LockApply acquires;
+// allSecondary lists every registered secondary lock that LockAll acquires.
+func NewFileLocker(paths state.Paths, exclusiveSecondary, allSecondary []string) Locker {
+	exc := slices.Clone(exclusiveSecondary)
+	slices.Sort(exc)
+	exc = slices.Compact(exc)
+
+	all := slices.Concat(slices.Clone(exclusiveSecondary), slices.Clone(allSecondary))
+	slices.Sort(all)
+	all = slices.Compact(all)
 
 	return func(spec LockSpec) (func(), error) {
 		if spec.Kind == LockNone {
@@ -86,7 +93,7 @@ func NewFileLocker(paths state.Paths, exclusiveSecondary []string) Locker {
 			return flock(f, fmt.Sprintf("another %s run is in progress on this host", spec.Name))
 		}
 
-		// LockApply: acquire apply.lock, then all exclusive secondary locks in
+		// LockApply / LockAll: acquire apply.lock, then secondary locks in
 		// sorted name order.
 		f, err := os.OpenFile(paths.ApplyLockPath, os.O_CREATE|os.O_RDWR, 0o600)
 		if err != nil {
@@ -97,6 +104,10 @@ func NewFileLocker(paths state.Paths, exclusiveSecondary []string) Locker {
 			return nil, err
 		}
 		unlocks := []func(){unlockApply}
+		sec := exc
+		if spec.Kind == LockAll {
+			sec = all
+		}
 		for _, name := range sec {
 			sf, err := os.OpenFile(paths.SecondaryLockPath(name), os.O_CREATE|os.O_RDONLY, 0o644)
 			if err != nil {

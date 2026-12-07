@@ -581,7 +581,7 @@ func (r *run) pruneOne(res manifest.Resource) error {
 		if prov == nil {
 			return &ProviderMissingError{Missing: []string{ns}}
 		}
-		return prov.Prune(r.ctx, r.h, res, r.claimed)
+		return prov.Prune(r.ctx, r.h, res, r.desired, r.claimed)
 	}
 	return nil
 }

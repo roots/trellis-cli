@@ -178,9 +178,10 @@ Match: `dir` is `/usr/local/bin/` or `/usr/local/sbin/`.
 - `mode`: `"0755"`
 
 ### 5.9 `EnvironmentFile=` dependency pass
-After all overlay files are added, for every `unit` emitted by Section 5.7 (or
-by a higher-layer unit rule), scan its unit file text in sorted unit order for
-all matches of multiline regex `^\s*EnvironmentFile=-?(/\S+)\s*$`.
+After all modules, app units, and overlay files are added, scan every managed
+restartable `systemd` unit file under `/etc/systemd/system/` (excluding
+template units containing `@.`) in sorted unit order for all matches of
+multiline regex `^\s*EnvironmentFile=-?(/\S+)\s*$`.
 
 For each referenced path `P`, if a resource `file:<P>` exists in the manifest,
 append `{ "unit": <unit>, "action": "restart" }` to `file:<P>.notify`
