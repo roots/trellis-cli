@@ -204,12 +204,9 @@ running a local Linux VM or host that converges the same `core/v1` Manifest:
 - Manages local `/etc/hosts` entries and an optional local mail catcher.
 
 ### CLI conventions for automation and agents
-CLIs implementing this profile SHOULD provide:
-- `--json` output on every command;
-- documented exit codes: `0` success, `1` failure, `2` changes pending
-  (`plan --exit-code`), `3` confirmation required without a terminal or `--yes`;
-- structured errors (`message` and `hint`) mapped from `core/v1` wire error
-  codes.
+See [05-cli-profile.md](05-cli-profile.md) for the minimal reference CLI
+contract (`--json`, exit codes, stream separation, confirmation tiers, and
+error hints).
 
 ---
 
