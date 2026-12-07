@@ -31,6 +31,7 @@ type planItem struct {
 	op         string // +, ~, -, ↻ (restart), ▸ (a command runs)
 	area, name string // where (nginx, php, a site…) and what
 	note       string
+	diff       string // optional unified diff for non-sensitive text files
 }
 
 // planGroup groups a plan's actions, and adds what restarts.
@@ -59,7 +60,7 @@ func planView(p *engine.Plan) map[string][]planItem {
 			groups["Packages"] = append(groups["Packages"], planItem{op: op, name: r.Describe(), note: note})
 		case manifest.KindFile:
 			area, name := fileArea(r.File.Path)
-			groups["Files"] = append(groups["Files"], planItem{op: op, area: area, name: name, note: note})
+			groups["Files"] = append(groups["Files"], planItem{op: op, area: area, name: name, note: note, diff: a.Diff})
 		case manifest.KindDownload:
 			area, name := fileArea(r.Download.Path)
 			if r.Download.SHA256 == "" && len(r.Download.Arch) == 0 {
@@ -83,6 +84,11 @@ func planView(p *engine.Plan) map[string][]planItem {
 			groups["HTTPS"] = append(groups["HTTPS"], planItem{op: op, name: name, note: strings.TrimPrefix(note+", "+cs.Provider, ", ")})
 		case manifest.KindExec:
 			groups["Commands"] = append(groups["Commands"], planItem{op: "▸", name: r.Name, note: note})
+		default:
+			if r.Kind.IsExtension() {
+				g := extensionGroup(r)
+				groups[g] = append(groups[g], planItem{op: op, area: r.Kind.Namespace(), name: r.Name, note: note})
+			}
 		}
 		if a.Op == engine.OpRemove || a.Op == engine.OpPrune {
 			continue
@@ -183,8 +189,51 @@ func fileArea(p string) (area, name string) {
 	return path.Dir(p), path.Base(p)
 }
 
+// extensionGroup maps a core/v1 extension resource's Group metadata (or
+// provider namespace) to a display plan group.
+func extensionGroup(r manifest.Resource) string {
+	switch strings.ToLower(r.Group) {
+	case "database", "databases":
+		return "Databases"
+	case "https", "tls", "certs":
+		return "HTTPS"
+	case "firewall", "files":
+		return "Files"
+	case "services":
+		return "Services"
+	case "packages":
+		return "Packages"
+	case "commands":
+		return "Commands"
+	case "":
+		return titleCase(r.Kind.Namespace())
+	default:
+		return titleCase(r.Group)
+	}
+}
+
+func titleCase(s string) string {
+	if s == "" {
+		return "Other"
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// orderedGroups returns planGroups followed by any extra groups in sorted order.
+func orderedGroups(groups map[string][]planItem) []string {
+	out := slices.Clone(planGroups)
+	var extra []string
+	for g := range groups {
+		if !slices.Contains(planGroups, g) {
+			extra = append(extra, g)
+		}
+	}
+	slices.Sort(extra)
+	return append(out, extra...)
+}
+
 // printPlan prints one environment's plan.
-func printPlan(f *app.Factory, t *ops.Target) {
+func printPlan(f *app.Factory, t *ops.Target, showDiff bool) {
 	th := f.IO.UI.OutTheme
 	p := t.Plan
 	gen := "first apply"
@@ -194,15 +243,19 @@ func printPlan(f *app.Factory, t *ops.Target) {
 	case p.Generation > 1:
 		gen = fmt.Sprintf("generation %d → %d", p.Generation-1, p.Generation)
 	}
-	head := th.Bold(t.Environment) + th.Dim(fmt.Sprintf(" %s %s %s %s", th.Dot(), t.Server, th.Dot(), gen))
+	meta := fmt.Sprintf(" %s %s %s %s", th.Dot(), t.Server, th.Dot(), gen)
+	if !p.Empty() {
+		meta += fmt.Sprintf(" %s plan %s", th.Dot(), p.Hash())
+	}
+	head := th.Bold(t.Environment) + th.Dim(meta)
 	if p.Empty() {
 		result(f, "%s", head)
 		result(f, "  %s no changes %s", th.OK(), th.Dim(fmt.Sprintf("(%d up to date)", p.Unchanged)))
 	} else {
 		result(f, "%s\n", head)
 		groups := planView(p)
-		for _, g := range planGroups {
-			for i, line := range groupLines(f, groups[g]) {
+		for _, g := range orderedGroups(groups) {
+			for i, line := range groupLines(f, groups[g], showDiff) {
 				label := ""
 				if i == 0 {
 					label = g
@@ -218,7 +271,7 @@ func printPlan(f *app.Factory, t *ops.Target) {
 }
 
 // groupLines are a group's lines: each change, or a summary of many.
-func groupLines(f *app.Factory, items []planItem) []string {
+func groupLines(f *app.Factory, items []planItem, showDiff bool) []string {
 	th := f.IO.UI.OutTheme
 	if len(items) == 0 {
 		return nil
@@ -239,7 +292,8 @@ func groupLines(f *app.Factory, items []planItem) []string {
 		}
 		return th.Cyan(">")
 	}
-	if len(items) > collapseAt && !f.IO.UI.Verbose {
+	hasDiffs := showDiff && slices.ContainsFunc(items, func(it planItem) bool { return it.diff != "" })
+	if len(items) > collapseAt && !f.IO.UI.Verbose && !hasDiffs {
 		return summaryLines(f, items, sym)
 	}
 	items = merge(items)
@@ -266,6 +320,37 @@ func groupLines(f *app.Factory, items []planItem) []string {
 				line += "  " + th.Dim(it.note)
 			}
 			lines = append(lines, line)
+		}
+		if showDiff && it.diff != "" {
+			indent := strings.Repeat(" ", ui.Width(prefix))
+			for _, dl := range renderDiffLines(th, it.diff) {
+				lines = append(lines, indent+dl)
+			}
+		}
+	}
+	return lines
+}
+
+// renderDiffLines formats a unified diff using Theme colors and a subtle gutter.
+func renderDiffLines(th ui.Theme, diff string) []string {
+	gutter := th.Dim("| ")
+	if th.Unicode {
+		gutter = th.Dim("│ ")
+	}
+	var lines []string
+	for _, line := range strings.Split(strings.TrimRight(diff, "\n"), "\n") {
+		if strings.HasPrefix(line, "--- ") || strings.HasPrefix(line, "+++ ") {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(line, "@@ "):
+			lines = append(lines, gutter+th.Cyan(line))
+		case strings.HasPrefix(line, "+"):
+			lines = append(lines, gutter+th.Green(line))
+		case strings.HasPrefix(line, "-"):
+			lines = append(lines, gutter+th.Red(line))
+		default:
+			lines = append(lines, gutter+th.Dim(line))
 		}
 	}
 	return lines
@@ -383,7 +468,7 @@ func planSummary(p *engine.Plan) string {
 		"HTTPS": {"certificate", "certificates"}, "Commands": {"command", "commands"}, "Services": {"service", "services"},
 	}
 	var restarted string
-	for _, g := range planGroups {
+	for _, g := range orderedGroups(groups) {
 		n := 0
 		for _, it := range groups[g] {
 			if it.op == "↻" {
@@ -395,9 +480,12 @@ func planSummary(p *engine.Plan) string {
 		if n == 0 {
 			continue
 		}
-		noun := nouns[g][1]
-		if n == 1 {
-			noun = nouns[g][0]
+		noun := strings.ToLower(g)
+		if pair, ok := nouns[g]; ok {
+			noun = pair[1]
+			if n == 1 {
+				noun = pair[0]
+			}
 		}
 		parts = append(parts, fmt.Sprintf("%d %s", n, noun))
 	}

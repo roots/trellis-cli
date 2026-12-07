@@ -4,6 +4,7 @@ Compiles trellis.yml for each environment, connects to its server and asks
 what would change. Nothing changes on servers.
 
 Options
+      --diff        Show unified diffs for changed text files
       --exit-code   Exit 2 when there are changes (for CI)
 
 Examples

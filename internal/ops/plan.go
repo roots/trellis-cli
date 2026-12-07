@@ -18,6 +18,7 @@ import (
 type Target struct {
 	Environment string       `json:"environment"`
 	Server      string       `json:"server"`
+	PlanHash    string       `json:"plan_hash,omitempty"`
 	Plan        *engine.Plan `json:"plan"`
 	// Generates are the sites that need secrets generated, which apply does.
 	Generates []string          `json:"generates,omitempty"`
@@ -57,7 +58,9 @@ func Plan(ctx context.Context, f *app.Factory, envs []string) ([]*Target, error)
 			}
 			if t.Plan, err = s.Plan(ctx, srv, t.Compiled.Manifest); err != nil {
 				errs[i] = fmt.Errorf("%s: %w", t.Environment, err)
+				return
 			}
+			t.PlanHash = t.Plan.Hash()
 		})
 	}
 	wg.Wait()
@@ -93,8 +96,10 @@ type Applied struct {
 
 // ApplyProgress reports an apply's steps as they happen.
 type ApplyProgress struct {
-	Step  func(format string, args ...any)
-	Event func(*Target, engine.Event)
+	// Expect, if set, overrides the approved plan hash sent to the agent.
+	Expect string
+	Step   func(format string, args ...any)
+	Event  func(*Target, engine.Event)
 }
 
 // Apply applies each target's approved plan, in order, stopping at the
@@ -117,7 +122,11 @@ func Apply(ctx context.Context, f *app.Factory, targets []*Target, progress Appl
 				return done, fmt.Errorf("%s: %w", t.Environment, err)
 			}
 		}
-		res, err := t.session.Apply(ctx, t.server, t.Compiled.Manifest, t.Plan.Hash(), func(e engine.Event) { progress.Event(t, e) })
+		expect := t.Plan.Hash()
+		if progress.Expect != "" {
+			expect = progress.Expect
+		}
+		res, err := t.session.Apply(ctx, t.server, t.Compiled.Manifest, expect, func(e engine.Event) { progress.Event(t, e) })
 		if err != nil {
 			if cerr := certFailure(ctx, f, t, err); cerr != err {
 				return done, cerr

@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/roots/trellis-cli/v2/internal/app"
+	"github.com/roots/trellis-cli/v2/internal/core/agent"
 )
 
 // Command groups, in help order.
@@ -123,9 +124,18 @@ func printError(f *app.Factory, err error) {
 			fmt.Fprintf(w, "  %s\n", t.Dim(l))
 		}
 	}
+	hint := ""
 	var e *app.Error
 	if errors.As(err, &e) && e.Hint != "" {
-		for i, l := range strings.Split(e.Hint, "\n") {
+		hint = e.Hint
+	} else {
+		var we *agent.WireError
+		if errors.As(err, &we) && we.Hint != "" {
+			hint = we.Hint
+		}
+	}
+	if hint != "" {
+		for i, l := range strings.Split(hint, "\n") {
 			if i == 0 && t.Color {
 				l = t.Cyan(t.Arrow()) + " " + l
 			}

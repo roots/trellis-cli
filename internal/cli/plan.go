@@ -17,6 +17,8 @@ import (
 // the changes.
 func newPlan(f *app.Factory, apply bool) *cobra.Command {
 	var exitCode bool
+	var showDiff bool
+	var expect string
 	cmd := &cobra.Command{
 		Use:               "plan <env>...",
 		Short:             "Show what apply would change on servers",
@@ -27,6 +29,7 @@ func newPlan(f *app.Factory, apply bool) *cobra.Command {
 what would change. Nothing changes on servers.`,
 		Example: examples("trellis plan production", "trellis plan staging production --exit-code"),
 	}
+	cmd.Flags().BoolVar(&showDiff, "diff", false, "Show unified diffs for changed text files")
 	if apply {
 		cmd.Use = "apply <env>..."
 		cmd.Annotations = map[string]string{reports: "true"}
@@ -35,20 +38,25 @@ what would change. Nothing changes on servers.`,
 order given, stopping at the first failure. Only the plan you approved is
 applied: if a server changed in between, apply refuses.`
 		cmd.Example = examples("trellis apply production", "trellis apply staging production --yes")
+		cmd.Flags().StringVar(&expect, "expect", "", "Apply only if the live plan matches this `hash` (from plan)")
 	} else {
 		cmd.Flags().BoolVar(&exitCode, "exit-code", false, "Exit 2 when there are changes (for CI)")
 	}
 	cmd.RunE = func(cmd *cobra.Command, envs []string) error {
+		if expect != "" && len(envs) > 1 {
+			return &app.Error{Message: "--expect takes a single environment", Hint: "run `trellis apply <env> --expect " + expect + "`"}
+		}
 		targets, err := ops.Plan(cmd.Context(), f, envs)
 		if err != nil {
 			return err
 		}
+		diffs := showDiff || f.IO.UI.Verbose
 		changes := 0
 		for _, t := range targets {
 			changes += t.Changes()
 		}
 		if !apply {
-			if err := printPlans(f, targets, envs); err != nil {
+			if err := printPlans(f, targets, envs, diffs); err != nil {
 				return err
 			}
 			if exitCode && changes > 0 {
@@ -56,8 +64,14 @@ applied: if a server changed in between, apply refuses.`
 			}
 			return nil
 		}
+		if expect != "" && targets[0].Plan.Hash() != expect {
+			return &app.Error{
+				Message: fmt.Sprintf("%s: plan changed (expected %s, now %s)", envs[0], expect, targets[0].Plan.Hash()),
+				Hint:    fmt.Sprintf("run `trellis plan %s` to review the current changes", envs[0]),
+			}
+		}
 		if !f.JSON {
-			_ = printPlans(f, targets, nil)
+			_ = printPlans(f, targets, nil, diffs)
 		}
 		if changes == 0 {
 			if f.JSON {
@@ -75,7 +89,8 @@ applied: if a server changed in between, apply refuses.`
 		}
 		steps := map[*ops.Target]*applyStep{}
 		applied, err := ops.Apply(cmd.Context(), f, targets, ops.ApplyProgress{
-			Step: func(format string, args ...any) { progress(f, format, args...) },
+			Expect: expect,
+			Step:   func(format string, args ...any) { progress(f, format, args...) },
 			Event: func(t *ops.Target, e engine.Event) {
 				st := steps[t]
 				if st == nil {
@@ -116,7 +131,7 @@ applied: if a server changed in between, apply refuses.`
 
 // printPlans prints each environment's plan. next is what to suggest when
 // there are changes (plan's environments), or nil.
-func printPlans(f *app.Factory, targets []*ops.Target, next []string) error {
+func printPlans(f *app.Factory, targets []*ops.Target, next []string, showDiff bool) error {
 	if f.JSON {
 		return printJSON(f, map[string]any{"environments": targets})
 	}
@@ -125,7 +140,7 @@ func printPlans(f *app.Factory, targets []*ops.Target, next []string) error {
 		if i > 0 {
 			result(f, "")
 		}
-		printPlan(f, t)
+		printPlan(f, t, showDiff)
 		if err := t.Blocked(f); err != nil {
 			result(f, "This can't be applied: %s.", err)
 		} else if len(t.Generates) > 0 {

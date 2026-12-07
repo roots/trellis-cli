@@ -316,6 +316,39 @@ func TestShow(t *testing.T) {
 	}
 }
 
+func TestPlanDiffAndApplyExpect(t *testing.T) {
+	e := newEnv(t, "minimal")
+	// Initial apply so generation 1 exists.
+	e.run("apply", "production", "--yes").want(t, 0, "Applied production: generation 1")
+
+	// Drift a non-sensitive config file on the fake host.
+	orig := string(e.host.Files["/etc/nginx/nginx.conf"].Data)
+	e.host.Files["/etc/nginx/nginx.conf"].Data = []byte(strings.Replace(orig, "worker_processes auto;", "worker_processes 1;", 1))
+
+	// plan --diff prints the unified diff inline.
+	r := e.run("plan", "production", "--diff")
+	r.want(t, 0, "plan ", "│ -worker_processes 1;", "│ +worker_processes auto;")
+
+	// plan --json exposes plan_hash for two-step workflows.
+	jr := e.run("plan", "production", "--json")
+	jr.want(t, 0, `"plan_hash":`)
+	var parsed struct {
+		Environments []struct {
+			PlanHash string `json:"plan_hash"`
+		} `json:"environments"`
+	}
+	if err := json.Unmarshal([]byte(jr.out), &parsed); err != nil || len(parsed.Environments) != 1 || parsed.Environments[0].PlanHash == "" {
+		t.Fatalf("unexpected plan --json output: %v\n%s", err, jr.out)
+	}
+	hash := parsed.Environments[0].PlanHash
+
+	// Wrong --expect is rejected with an actionable hint.
+	e.run("apply", "production", "--expect", "0000000000000000", "--yes").want(t, 1, "plan changed", "trellis plan production")
+
+	// Matching --expect applies cleanly.
+	e.run("apply", "production", "--expect", hash, "--yes").want(t, 0, "Applied production: generation 2")
+}
+
 func TestExec(t *testing.T) {
 	e := newEnv(t, "minimal")
 	e.run("exec", "production", "--", "wp", "plugin", "list", "--status=active")

@@ -4,6 +4,10 @@ Shows the plan for each environment, asks once, then applies them in the
 order given, stopping at the first failure. Only the plan you approved is
 applied: if a server changed in between, apply refuses.
 
+Options
+      --diff          Show unified diffs for changed text files
+      --expect hash   Apply only if the live plan matches this hash (from plan)
+
 Examples
   trellis apply production
   trellis apply staging production --yes

@@ -5,8 +5,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/roots/trellis-cli/v2/internal/app"
+	"github.com/roots/trellis-cli/v2/internal/core/agent"
 	"github.com/roots/trellis-cli/v2/internal/core/engine"
 	"github.com/roots/trellis-cli/v2/internal/core/manifest"
+	"github.com/roots/trellis-cli/v2/internal/ui"
 )
 
 func TestFileArea(t *testing.T) {
@@ -97,5 +100,50 @@ func TestWrapJoin(t *testing.T) {
 	got := wrapJoin([]string{"apt 8", "systemd 7", "fail2ban 4", "example.com"}, " · ", 22)
 	if len(got) != 3 || got[0] != "apt 8 · systemd 7 ·" || got[2] != "example.com" {
 		t.Errorf("%q", got)
+	}
+}
+
+func TestPlanViewExtensionGroupsAndDiffRender(t *testing.T) {
+	pgDB, _ := manifest.NewExtension("postgres/database", "api_prod", manifest.PhasePost, map[string]string{"name": "api_prod"}, nil)
+	pgDB = pgDB.InGroup("database")
+	bucket, _ := manifest.NewExtension("minio/bucket", "uploads", manifest.PhasePost, map[string]string{"name": "uploads"}, nil)
+	bucket = bucket.InGroup("storage")
+
+	p := &engine.Plan{Actions: []engine.Action{
+		{Op: engine.OpCreate, Resource: pgDB},
+		{Op: engine.OpCreate, Resource: bucket},
+		{
+			Op:       engine.OpUpdate,
+			Resource: file("/etc/nginx/nginx.conf"),
+			Reasons:  []string{"content"},
+			Diff:     "--- a/etc/nginx/nginx.conf\n+++ b/etc/nginx/nginx.conf\n@@ -1,2 +1,2 @@\n worker_processes 1;\n-keepalive_timeout 65;\n+keepalive_timeout 300;\n",
+		},
+	}}
+	g := planView(p)
+	if len(g["Databases"]) != 1 || g["Databases"][0].area != "postgres" || g["Databases"][0].name != "api_prod" {
+		t.Errorf("Databases = %+v", g["Databases"])
+	}
+	if len(g["Storage"]) != 1 || g["Storage"][0].area != "minio" || g["Storage"][0].name != "uploads" {
+		t.Errorf("Storage = %+v", g["Storage"])
+	}
+	if !strings.Contains(planSummary(p), "1 storage") {
+		t.Errorf("planSummary missing extra group: %q", planSummary(p))
+	}
+
+	diffLines := renderDiffLines(ui.Theme{Caps: ui.Caps{Unicode: true}}, p.Actions[2].Diff)
+	joined := strings.Join(diffLines, "\n")
+	if strings.Contains(joined, "--- a/") || !strings.Contains(joined, "│ @@ -1,2 +1,2 @@") ||
+		!strings.Contains(joined, "│ -keepalive_timeout 65;") || !strings.Contains(joined, "│ +keepalive_timeout 300;") {
+		t.Errorf("unexpected diff rendering:\n%s", joined)
+	}
+}
+
+func TestPrintErrorShowsWireErrorHint(t *testing.T) {
+	ioStreams, _, _, errOut := app.Test()
+	f := &app.Factory{IO: ioStreams}
+	printError(f, fmt.Errorf("203.0.113.10: %w", agent.NewError(agent.CodePlanChanged, "host changed", "Run plan again.")))
+	got := errOut.String()
+	if !strings.Contains(got, "Error: 203.0.113.10: host changed") || !strings.Contains(got, "  Run plan again.") {
+		t.Errorf("unexpected error output:\n%s", got)
 	}
 }
