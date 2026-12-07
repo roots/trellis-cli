@@ -18,8 +18,8 @@ import (
 	"github.com/roots/trellis-cli/v2/internal/access"
 	"github.com/roots/trellis-cli/v2/internal/compile"
 	"github.com/roots/trellis-cli/v2/internal/config"
+	"github.com/roots/trellis-cli/v2/internal/core/manifest"
 	"github.com/roots/trellis-cli/v2/internal/lock"
-	"github.com/roots/trellis-cli/v2/internal/manifest"
 	"github.com/roots/trellis-cli/v2/internal/secrets"
 	"github.com/roots/trellis-cli/v2/internal/stacks"
 )

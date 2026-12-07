@@ -11,16 +11,15 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/roots/trellis-cli/v2/internal/host"
-	"github.com/roots/trellis-cli/v2/internal/manifest"
-	"github.com/roots/trellis-cli/v2/internal/mariadb"
+	"github.com/roots/trellis-cli/v2/internal/core/host"
+	"github.com/roots/trellis-cli/v2/internal/providers/mariadb"
 )
 
 // ExportRequest is a database to export.
 type ExportRequest struct {
-	Database string             `json:"database"`
-	Server   *manifest.DBServer `json:"server,omitempty"`
-	Origin   Origin             `json:"origin"`
+	Database string          `json:"database"`
+	Server   *mariadb.Server `json:"server,omitempty"`
+	Origin   Origin          `json:"origin"`
 	// Skip are tables to export without their rows: names, or patterns
 	// (wp_wc_orders*).
 	Skip []string `json:"skip,omitempty"`

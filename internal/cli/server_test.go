@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/roots/trellis-cli/v2/internal/host/hosttest"
+	"github.com/roots/trellis-cli/v2/internal/trellistest"
 )
 
 func TestServerReboot(t *testing.T) {
@@ -38,14 +38,14 @@ func TestServerReboot(t *testing.T) {
 	}
 
 	// Status points to it when updates need it.
-	e.host.Files["/var/run/reboot-required"] = &hosttest.File{Data: []byte("*** System restart required ***\n")}
+	e.host.Files["/var/run/reboot-required"] = &trellistest.File{Data: []byte("*** System restart required ***\n")}
 	e.run("status", "production").want(t, 0, "a reboot is needed to finish installing updates → trellis server reboot production")
 }
 
 func TestServerContract(t *testing.T) {
 	e, _ := statusEnv(t)
 	release := func(id, version string) {
-		e.host.Files["/etc/os-release"] = &hosttest.File{Data: []byte("ID=" + id + "\nVERSION_ID=\"" + version + "\"\n")}
+		e.host.Files["/etc/os-release"] = &trellistest.File{Data: []byte("ID=" + id + "\nVERSION_ID=\"" + version + "\"\n")}
 	}
 
 	// Another supported OS: set os:, or reinstall.
@@ -64,10 +64,10 @@ func TestServerContract(t *testing.T) {
 	release("ubuntu", "24.04")
 
 	// Too little memory.
-	e.host.Files["/proc/meminfo"] = &hosttest.File{Data: []byte("MemTotal: 492000 kB\nMemAvailable: 300000 kB\n")}
+	e.host.Files["/proc/meminfo"] = &trellistest.File{Data: []byte("MemTotal: 492000 kB\nMemAvailable: 300000 kB\n")}
 	e.run("plan", "production").want(t, 1, "production's server has 504 MB of memory, and Trellis needs at least 1 GB", "resize it at your provider")
 	// A "1 GB" server reports a little less, and is enough.
-	e.host.Files["/proc/meminfo"] = &hosttest.File{Data: []byte("MemTotal: 961000 kB\nMemAvailable: 600000 kB\n")}
+	e.host.Files["/proc/meminfo"] = &trellistest.File{Data: []byte("MemTotal: 961000 kB\nMemAvailable: 600000 kB\n")}
 	e.run("plan", "production").want(t, 0)
 }
 

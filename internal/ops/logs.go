@@ -17,7 +17,6 @@ import (
 
 	"github.com/roots/trellis-cli/v2/internal/app"
 	"github.com/roots/trellis-cli/v2/internal/config"
-	"github.com/roots/trellis-cli/v2/internal/release"
 )
 
 // LogEntry is one entry of a site's (or a server's) logs.
@@ -125,7 +124,7 @@ func Logs(ctx context.Context, f *app.Factory, e *config.Environment, s config.S
 		return nil
 	}
 	src := logSources{site: s, server: o.Server, maxPrio: maxPrio}
-	accessLog := path.Join(release.Root, s.Name, "logs", "access.log")
+	accessLog := path.Join("/srv/www", s.Name, "logs", "access.log")
 
 	// What's there already: the journal and the access log at once.
 	var (

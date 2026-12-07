@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/roots/trellis-cli/v2/internal/host/hosttest"
 	"github.com/roots/trellis-cli/v2/internal/probe"
+	"github.com/roots/trellis-cli/v2/internal/trellistest"
 )
 
 // fakeNet answers lookups from dns and requests from sites (by URL), and
@@ -114,9 +114,9 @@ func statusEnv(t *testing.T) (*env, *testCA) {
 			Certificates: ca.issue(t, 70, "example.com", "www.example.com")}},
 	}
 	e.run("apply", "production", "--yes").want(t, 0, "generation 1")
-	e.host.Files["/proc/uptime"] = &hosttest.File{Data: []byte("3600000 1\n")}
-	e.host.Files["/proc/meminfo"] = &hosttest.File{Data: []byte("MemTotal: 2000000 kB\nMemAvailable: 1500000 kB\n")}
-	e.host.Files["/"] = &hosttest.File{Mode: fs.ModeDir | 0o755}
+	e.host.Files["/proc/uptime"] = &trellistest.File{Data: []byte("3600000 1\n")}
+	e.host.Files["/proc/meminfo"] = &trellistest.File{Data: []byte("MemTotal: 2000000 kB\nMemAvailable: 1500000 kB\n")}
+	e.host.Files["/"] = &trellistest.File{Mode: fs.ModeDir | 0o755}
 	e.host.Outputs = map[string]string{
 		"hostname -I":                   "203.0.113.10 10.0.0.4\n",
 		"df -B1":                        "Mounted on 1B-blocks Avail\n/ 50000000000 40000000000\n",

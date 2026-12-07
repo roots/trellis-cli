@@ -1,24 +1,218 @@
-# server 198.51.100.7 (web, debian-13)
-# hash 7be2f0bcdf6f7aa29a72828825be2a915a7416ef6d495ab3c2bf654a8c1f9c37
+# node 198.51.100.7 (debian-13) [core/v1]
+# hash 98d3eb55e2e9eb0e06a4377006720b7374cde957dafd8054cb786f71820f8ffa
+# providers acme, mariadb
 # warning: composer latest-2.x is not pinned in trellis.lock (run `trellis lock`)
 # warning: wp-cli 2.12.0 is not pinned in trellis.lock (run `trellis lock`)
 
 == repos
-download      /etc/apt/keyrings/nginx.asc ← https://nginx.org/keys/nginx_signing.key (3 pinned keys)
-              ↳ run apt-get update
-download      /etc/apt/keyrings/sury-php.gpg ← https://packages.sury.org/php/apt.gpg (1 pinned key)
-              ↳ run apt-get update
-exec          timezone: timedatectl set-timezone Etc/UTC
-file          /etc/apt/sources.list.d/trellis-nginx.sources 0644 root:root
-              ↳ run apt-get update
+exec             timezone: timedatectl set-timezone Etc/UTC
+file             /etc/apt/keyrings/nginx.asc 0644 root:root
+                 ↳ run apt-get update
+    │ -----BEGIN PGP PUBLIC KEY BLOCK-----
+    │ 
+    │ mQINBGZXLBYBEACxv3nUIdUtFCpH1G4hBB+eVSsWwnHVTDtSYfINHmN8dQfyGy22
+    │ XcX2DR6ZW9/I5e06McAz4e3hTuhD5+sF7zv4Dd/xEqxpra08liVvB3QlJ6kawBJa
+    │ Bn29s/N/A06yUrOVC1ZjhpDLshaHeyHjWDVLUX9ibLx1N3BQoeoH/5lgTmfF4JPk
+    │ LfnTMwHWQ5phT52MVE+B/XExldIPAn27m2ZfXHXnSUMKCRybQNypBiIp6OBfirwa
+    │ pyjaRO1AajwalSkbSV9o/fL3liluv1HimQ11/5y0rxMdi+aaeca9oA4Gvfdh/biO
+    │ MYcTeiZx72BKqDwMfJVXSjQ8XOYbfCjWp8dNkS5Yd4bmX+ITXRkZHqQxgmoKWr7B
+    │ 9/i+asColt/qqsQ6PROa2y86TbQSfn/HM8L6c85BkJrI41abJ2QHShVzpk0e/464
+    │ hqxvnAZCrmdM+GBSuYfDDqHHHgxhIzHnKnyRX/MtfhZA/CUFUOe+m6j214KKtkMQ
+    │ 6EpZzgH52FFD6Vi1NkQvfYx5pqEdmJfRKR9ABf8fYI8U8ryNgIq7f13bwoX4haZy
+    │ ql/fC4lTG6OEppgdQe7afyAmdi7G/w1pMcbz5Wwp91R+1372XifynBdeTrUsbK25
+    │ P42TH3OADC2Id+MaaGh1AjY1bFifOGRf48rnrcMn0Q4Lw3l56wgjou4MUQARAQAB
+    │ tCtuZ2lueCBzaWduaW5nIGtleSA8c2lnbmluZy1rZXktMkBuZ2lueC5jb20+iQIi
+    │ BBMBCgAWBQJmVywWCRAv0hMQtJ9rRgIbAwIZAQAAq08P/jeIVEj9/cJFzdOeBqjg
+    │ F9DNZljkR+2z5UAkQSHfkzWgHRbdAnjT1bc/ltLi6w/z/97kOZhaiSx6TLRg2mX/
+    │ 5nuC4KijhT9rNc/d5j/BHS4U7lFK8c5ED5wxGvJZcF0VCSfeaiuxoO3QiNYX1iiD
+    │ qEyJ1XL/XHd7LjJ4gKxsohKL1rRLSuvtOkK799YArNit5ueATDWW6EUSZaxOiMNz
+    │ MaQFMEkjoiPVlj7jNwZN7KHNXkaJjiER0kmJ9XWDtkgSHOZrUNX2PHJpxxCtQj7d
+    │ YpOFM/DHvNUZ9dHXm3Ioo3R/MUcC4mbZpAvs4YwZ/yRqov/MX4WEUtvcCY36EL5t
+    │ hUDK09huMMBLBdM0jgVLsJnXn5ksMdVkpgFyeR/SKEaUTmQrgkCIwqvRxDegAkNN
+    │ lmAiNhxdKD+CrWws+EzQYOeWVRUO9aHKC5ttwhhQuxyvmNgoAMhd8x8Tcm7grC/m
+    │ ZOqYWzpEWd1DEyi9jaTkhrSWMd5jc5lvCwOHDRzVi1HmIJy+cybPbQpkbFY6vj/7
+    │ shx2Aa+QKRJs+33Ztg0drc3j+mDk9NJQy0KPIbqee0gy0pmaKNiJOxdIWI6ra3cM
+    │ 3lh5OG+CGakga1X9YiCWv4/OgDYY/6cFTqEN0wXruFLNZ7P4iowJgPU1KZauvDZl
+    │ gfsgBoKJ35Nf6p9PdjcjcyW5iQEzBBABCAAdFiEEcziXMGntP0Q/TTffpk/VsXrb
+    │ OagFAmZXLlcACgkQpk/VsXrbOaiWowgAvU9HwLkK74VGjosmPpcjurRowUp+/KOA
+    │ HmIro2wQ6JVlUrSL2Rz+RIBJ1BKTgGnVZznkXywXHWK2LI4nL3aDoAuyyrzQk1pj
+    │ hO1ZJGJBvh9Zq/kGRgEdlTe2sXVX2G7fr4fhd6BcYYvUBQ5OWR6Hh6uS+G1QVw0y
+    │ Lu5Gp+7kyolyH6iYlgvxseche+EIqBPyHe5fyb1t8Zcu1uHoQHj9O90FvJSbq4dR
+    │ d0tTlqK1tDklT+Aod2UobBCurn45udjiAKtzH6Bg2dvF/oY4udSC9/HgNPbm7JuY
+    │ clEaLukWMdFOCEj9Xr6krHtUh7zTiU6pHvUL2SYMPhsJj6AKZRg52IkBMwQQAQgA
+    │ HRYhBFc7/Ws9j7xkEHmmq6v1vYJ72b9iBQJmVz0rAAoJEKv1vYJ72b9iVTwH/Awq
+    │ vgnXbJ5mCGbLdQgrDoUYe+1nw/qWbl7Hpn/px55BEIW5S0itI50c9sOS2QFQMdRh
+    │ YVqZ+YH4aH5pDNW2kFik4Y+CFoJI9QkrEUx66PYIMu3RVBEE7/HQEwND/IbEAeMg
+    │ PpGQdEfEDD8kevlinJTyDXJ3dfBa6HEDpK0wDYrBx3mbHP7ouACsZcxqSdx4kOyv
+    │ U2Xvlc5pVRsdvJ7AsVRhRaRdSO8YlqU1Ue/OM/Ejj+GZ1Qo8EDge5887HiY8gcjy
+    │ J4FS1n2+3839n990s5xDCFSB1G8KmwgkfbkS6gEpA5wf9nk3tiSPS+HMfjMb50GJ
+    │ SayUVrAyUupv/Sxvyo+JAjMEEAEIAB0WIQTWeGzjA9mpAimY3GzIRk1UmvdcCgUC
+    │ ZldKbQAKCRDIRk1UmvdcCn6EEACUhtMnJGtrunotTwywt/jfkqexA+lhQ+S9V5eF
+    │ IIK6Tlq1asFy0s+twYJBQzTXt+hmL8GrBgeQp26CA8wrbxmnUOrXO1K9ksaXXjj0
+    │ SRo9Xr/flCmeFKFRSSVy18UZVwf1vftFwF2lQspU+xZmj7vgr+2vKa3Z+81J8tHw
+    │ 3/Sc5pt3EGB8GeCiEThe3zr49KpANejy/7feASSS+BBBUbNqnCFImfwLJ2V99mGx
+    │ GdejudbTYEXsn6jyVWTeKBcaLM4ArS20O0DJkqBcVC1Ymq+K3AGmKnrLJXDSwaV/
+    │ +yv5pyqApf6Lu9tx7wy6upBop8KroB9xiTN5UIiYhwtHBlpOLkmXB7K549CYX34y
+    │ aOHJjez8Txn1bDhbCOe8WOnPEDI8V4RQBr0/xePru6lfwSmSriquVuBGZSir6qxA
+    │ 1folqrEuoF5aEuxFper6yC/zfVP85znqBOh8OaYTGBeb622UswzLTbW4y2M3E9Ws
+    │ KhaXzTqXgIn3INCJLCv4CHiGQQB6zN6meGdOkEV0IaZvq3O4iZOAVFmKbN3GZcKT
+    │ Kjxq295LNO15c0WCauik3FRjSppyvcAqoCEbr+LVAX3/ZV3oELhQPnkZCuAFQUB+
+    │ LKxTcTEIdjFKrPEvDgXLL9CNe747ANcLCV02SRRGYnfQ1aoxJNQlzbFw0unHjyDk
+    │ vKcD44kBswQQAQgAHRYhBBPIKmO2A1dhVuMKTqDqmBtmsNlnBQJmV1HlAAoJEKDq
+    │ mBtmsNlni3gMALfZSqIL7v66dMyjLQR81G4o6rEAixTuFc3B8xDmWDHKIjmdRMTN
+    │ mm2KGz0CG7VjdHSe3oOBYok4fDVS0o636EOxndOHszuB9cfhMMXNDFi4T1xcZCLm
+    │ UTdXCH88cagwTf6REsbfuXF8WiFemNNiPzMzLmnTlUe7Va2t+gKD/Q9vSlDLKz66
+    │ IZBMdDoAHDKHZTtvwlAKswnpO0cDIeZjO0C1+YFLLSJ1nYQbh6mH+hJvNLimWPKR
+    │ ZQCPAa5w0Gutz91cE9nv03yg3FMcjlEgklQ77g/nGGFJnQHAeMhfgUUfPLx1rI9/
+    │ 5NON5w7Wf3PXOlTYWO25ieUVKESu8dUCFktKRMnzauej2vjnQlMFG0upzw8dhytn
+    │ E83WanvRzVynanK38PCNYQ3INsydN3wvJNetHpBdpyPfOa61dOUtu1TBvV80qcBR
+    │ wIe6vbWZx0WB59b3KV8Sc68j8OJxF6i3E0IRby4f0hcoqogBkry0NPK/rtL2HHnN
+    │ vcV0wl+DODz9hw==
+    │ =oWlI
+    │ -----END PGP PUBLIC KEY BLOCK-----
+    │ -----BEGIN PGP PUBLIC KEY BLOCK-----
+    │ 
+    │ mQENBE5OMmIBCAD+FPYKGriGGf7NqwKfWC83cBV01gabgVWQmZbMcFzeW+hMsgxH
+    │ W6iimD0RsfZ9oEbfJCPG0CRSZ7ppq5pKamYs2+EJ8Q2ysOFHHwpGrA2C8zyNAs4I
+    │ QxnZZIbETgcSwFtDun0XiqPwPZgyuXVm9PAbLZRbfBzm8wR/3SWygqZBBLdQk5TE
+    │ fDR+Eny/M1RVR4xClECONF9UBB2ejFdI1LD45APbP2hsN/piFByU1t7yK2gpFyRt
+    │ 97WzGHn9MV5/TL7AmRPM4pcr3JacmtCnxXeCZ8nLqedoSuHFuhwyDnlAbu8I16O5
+    │ XRrfzhrHRJFM1JnIiGmzZi6zBvH0ItfyX6ttABEBAAG0KW5naW54IHNpZ25pbmcg
+    │ a2V5IDxzaWduaW5nLWtleUBuZ2lueC5jb20+iQE+BBMBAgAoBQJOTjJiAhsDBQkJ
+    │ ZgGABgsJCAcDAgYVCAIJCgsEFgIDAQIeAQIXgAAKCRCr9b2Ce9m/YpvjB/98uV4t
+    │ 94d0oEh5XlqEZzVMrcTgPQ3BZt05N5xVuYaglv7OQtdlErMXmRWaFZEqDaMHdniC
+    │ sF63jWMd29vC4xpzIfmsLK3ce9oYo4t9o4WWqBUdf0Ff1LMz1dfLG2HDtKPfYg3C
+    │ 8NESud09zuP5NohaE8Qzj/4p6rWDiRpuZ++4fnL3Dt3N6jXILwr/TM/Ma7jvaXGP
+    │ DO3kzm4dNKp5b5bn2nT2QWLPnEKxvOg5Zoej8l9+KFsUnXoWoYCkMQ2QTpZQFNwF
+    │ xwJGoAz8K3PwVPUrIL6b1lsiNovDgcgP0eDgzvwLynWKBPkRRjtgmWLoeaS9FAZV
+    │ ccXJMmANXJFuCf26iQFVBBMBCAA/AhsDBgsJCAcDAgYVCAIJCgsEFgIDAQIeAQIX
+    │ gBYhBFc7/Ws9j7xkEHmmq6v1vYJ72b9iBQJmULK1BQkdphrTAAoJEKv1vYJ72b9i
+    │ 2+AH/RSX5voZXtSAl0fxVc9GDrGesOsykkSELnailOkWiFEHZS842U1EQst9Omki
+    │ OC14xk9fY36gK8bxXnLwww4hnnh/fpj7vJkJpVCi2uO3RKizyN6rp+7xbZ2lCKfp
+    │ 5tsDg5U4iaaziTNtb4ISq79gLmLY/gqBwGksRozmChsl2QOVgg0KDTI5TP+41IwW
+    │ AFuO+XzHZ7OEegxwHta65KeVNipYjCarTRcRhGxA0rpLdBynkZ/OaI5+J6UZVfna
+    │ 2eyDgHPlMo+v12+g/wOFOwShVWo4PwIsZw1jzBCLhspgezn7IolQFMHtVxCJAkgw
+    │ XhLgogChbe885HzTB6GlMowXclGJATMEEAEIAB0WIQRzOJcwae0/RD9NN9+mT9Wx
+    │ ets5qAUCZlcuRQAKCRCmT9Wxets5qD1GB/4/NIcvCRj3LvFbrtmtbExBoBP6Hv/8
+    │ U4wUpuJbAAxImJ9uNKKaH+cmvoshkWTSUBXTvNjAQW3SM9oW+V3G7wicUtH+7cnd
+    │ xExuqf5e6f6IGqKCgrV25g0WWvJZG6ynMDDkgnyu3fTE7GkVKwoWQ6qV6Akar8oV
+    │ 29P+xe2U7AWPvw+O+SBghl32x8DA/nUjIyLbvBQuXb6BjHOxrTw3WOJDfwHwOyMd
+    │ P7NHe7RE70cSj/TNabuNw9c31H0+PAj+UWfvgs5diPVJ9Fd/PK4pWQoh/4poMEbc
+    │ /1Ol0G7SItUKO6v4aHn89g00xnqUxrfwbCWCEF9EjnfFtlsDbGSWIdz8iQE+BBMB
+    │ AgAoAhsDBgsJCAcDAgYVCAIJCgsEFgIDAQIeAQIXgAUCV2K1+AUJGB4fQQAKCRCr
+    │ 9b2Ce9m/YloaB/9XGrolkocm7l/tsVjaBQCteXKuwsm4XhCuAQ6YAwA1L1UheGOG
+    │ /aa2xJvrXE8X32tgcTjrKoYoXWcdxaFjlXGTt6jV85qRguUzvMOxxSEM2Dn115et
+    │ N9piPl0Zz+4rkx8+2vJGF+eMlruPXg/zd88NvyLq5gGHEsFRBMVufYmHtNfcp4ok
+    │ C1klWiRIRSdp4QY1wdrN1O+/oCTl8Bzy6hcHjLIq3aoumcLxMjtBoclc/5OTioLD
+    │ wSDfVx7rWyfRhcBzVbwDoe/PD08AoAA6fxXvWjSxy+dGhEaXoTHjkCbz/l6NxrK3
+    │ JFyauDgU4K4MytsZ1HDiMgMW8hZXxszoICTTiQEcBBABAgAGBQJOTkelAAoJEKZP
+    │ 1bF62zmo79oH/1XDb29SYtWp+MTJTPFEwlWRiyRuDXy3wBd/BpwBRIWfWzMs1gnC
+    │ jNjk0EVBVGa2grvy9JtxJKMd6l/PWXVucSt+U/+GO8rBkw14SdhqxaS2l14v6gyM
+    │ eUrSbY3XfToGfwHC4sa/Thn8X4jFaQ2XN5dAIzJGU1s5JA0tjEzUwCnmrKmyMlXZ
+    │ aoQVrmORGjCuH0I0aAFkRS0UtnB9HPpxhGVbs24xXZQnZDNbUQeulFxS4uP3OLDB
+    │ AeCHl+v4t/uotIad8v6JSO93vc1evIje6lguE81HHmJn9noxPItvOvSMb2yPsE8m
+    │ H4cJHRTFNSEhPW6ghmlfWa9ZwiVX5igxcvaIRgQQEQIABgUCTk5b0gAKCRDs8OkL
+    │ LBcgg1G+AKCnacLb/+W6cflirUIExgZdUJqoogCeNPVwXiHEIVqithAM1pdY/gca
+    │ QZmIRgQQEQIABgUCTk5fYQAKCRCpN2E5pSTFPnNWAJ9gUozyiS+9jf2rJvqmJSeW
+    │ uCgVRwCcCUFhXRCpQO2YVa3l3WuB+rgKjsSJAjMEEAEIAB0WIQTWeGzjA9mpAimY
+    │ 3GzIRk1UmvdcCgUCZldKdQAKCRDIRk1UmvdcCj1hEACv1XfhwpsBPVNzcfzMIpfY
+    │ xAQF28m/VFLwD8FYKoVgb4rF2wLBtt9kaoPZxphEvV/FWHhpa3Tyr3L320r6sVk2
+    │ 5Ou6G/AH6kNF6vYn98chEmbCc7DE2B03G1HFFuRSOmp0ZwafJ6MYUhjpDrf6fFDL
+    │ fmdkr/hjLwCYvFQsHXYiIWDFBPZ6RvVC6ozbdFr4eWj+CIPZM4jcGTgSI/u67tC6
+    │ 8tOdX4a8/ujdkLDjyf2xgbWT8ZxY3o0fvfLFEQVpNMUsYtiW/kTPBsq48Gq2BWow
+    │ /2Ld86KjgBOyElnVy9kMLCB4d/DPnSdBkjHzWWDx2c/PDGWIGnES6O7NYvRQ9Sr0
+    │ bQwtr70nvai2OkpYVszVwOqyr4vDeTIt0GFKOMRDRrscVGmlGr2mpExiCEgGyAjR
+    │ Z/aZDCzEnsswfJ+6IARYzE5nB3+pbJnzQNvj9r/YL8T9HkWID4sWJnnNmaFoWEMF
+    │ m+yvI8vyVMGPSqfVtN9pEpx/pzV/Q525nFYuUlEsqGgaDydnwe6AV9gZsRyA+YjE
+    │ H3gI1gxGwRyupldmstzoYzTktb4o1KL/vGj/onUIk8mFKx8p1X9VPWW0+8LqnAYf
+    │ Ui3jDoXE/9avsF6ipS7y1k8ga81z01NOvuhai3c9pvMAIYrNTvoQVz8vTIOtJac1
+    │ PEoU6jdm8blCt2UjGp8A4okBswQQAQgAHRYhBBPIKmO2A1dhVuMKTqDqmBtmsNln
+    │ BQJmV1HrAAoJEKDqmBtmsNlntoEMANBPdskGMrU4ZxHMlOTd1JX74ucp5jez0Y2o
+    │ bwlxOiWroraYVBnWT9v150kNf1Tb5mDxi820qebiSPZxhlI1Kj7NrPFNxQkhhNzN
+    │ 7Xr/M9OGpkwxosEpcMAiWfofyAdrnwos+MA/edu/EoyVRs6zpo75nP9GKUZwVcjH
+    │ KtvPMojkZYpxjxsio0aK8LW8VwDtsbwPIXDIHzE7sxUvThrMdXumrh7gKqaC6gep
+    │ HZB2lL5ES0kVE3/yjZR1khmcmF1zELeC0IddJjX2R9HMcSLixdJ2V8/VFsWMb2KQ
+    │ pGtDzCuRyyxbugzBIxiGV2Xb7XwOByaikc1duqFv3gtk7Vk8wgQN3YwLkZ6pztlK
+    │ vCbqy2b2wlPviGjApQ2GVd6EEmlCk2gKPkjrn2lxS2BXWorM+ANSswJT+eILi9yW
+    │ Q5zzmYK2vFTzL7FAMeqS/671jNhZQ8O7jvbY/mRhl66k2MY7/JgI+coP0cY+HHr2
+    │ ozw9yNdOZmnk2Prj7+mBuchbT3BJOQ==
+    │ =AgHy
+    │ -----END PGP PUBLIC KEY BLOCK-----
+    │ -----BEGIN PGP PUBLIC KEY BLOCK-----
+    │ 
+    │ mQINBGZXO1wBEADEm061e/MGo2f7rpSqokI59in/egWbeQE26vwxB7vPu4e7j+cU
+    │ Vg3AezwCbf3nVRAE9DpJ+yuB0KVkM/0QszjOEEBuehZYJrUiwMyiY6jAk8xtqjpV
+    │ PsOMyZrypoJhwzg/sYNadUPw4UoHJ/xq4wNA2ZG9Xf0l8M3shYJPmKWLz/eefa5V
+    │ Ef/toQ7a55l0aJ7XyACTU6dv4bkHHqomDImK2C94s+KyCxaFyz6NgFz25V/j66Am
+    │ gB1m6UGGsvP4qYXW+KTsLz9XDvJeLLHWNcqQoyUO5Vs5C3hGozL7kEkyK/1qHcou
+    │ XXkeGN365z93ZeK+VdBZKJtsCswPk2wdDBByU9lAUNHYcLHf6S8fwCACeIqJ6LaY
+    │ MKmZUN2gR/boTyMERHEA8XnWXTDp7EsSNIc+LkU5AT8yesANcczH5k/XOI4hltJC
+    │ piEsSgg9V7FvO4eA2iQWGv/Y4nlUfw3lbRuRFvd7oqVQKlX4iIs++kVCCegBvtNA
+    │ 1naxPbvTqrC4THvBSSZpOW/y/6XibAr/scCNNW1mEhwm5SPBHq9Sv35p6xKDTcgQ
+    │ 8o3KLM8tKKt6kokAqlrXk9Nq6LYrZKwg5a9crFF7nCL2xgxZy1OJQVcPuhhZy5WT
+    │ WReE5RJdlF5VGRT9nMJ3B4Vlp5luQnMUFYXTAKQd6Cogbb99J4MjDttAlwARAQAB
+    │ tCtuZ2lueCBzaWduaW5nIGtleSA8c2lnbmluZy1rZXktM0BuZ2lueC5jb20+iQIi
+    │ BBMBCgAWBQJmVztcCRC83NijjYiiswIbAwIZAQAA9FMQAJ/e8F1egZGbRIV6qU/Q
+    │ bJD3EsKZZlitQSVXbBpxqDlkD+uzSFATGjiLGvJoTzfpJpJjI7FwrtO74lRkjCl9
+    │ wQUNJ+wm2Kod6rEEQc6lWkDsgxpjqAAGVS0lmMf+VPBGQ+kc8S3ZdCOWEeq7nThZ
+    │ /xWR+UuQQcz1vCKmEgwTrr5MJVcqDg4wiH1Z4lRVfjTezf9IWk+xeE3mV8h7Ltbr
+    │ N5ZvOkiw88JLrbQsurxx+lYEaGIZyIk3huiDE/KpsMdw9KXUfoDcBqWc7oDjqKL+
+    │ QEaq7TW6VetKyJaakP6Do+Opx0BtS3eH86PEZqtULEw9WifC86GtRr50iTXWBTfI
+    │ MFZo4AwigHXvZ5WrJvLfldY+scoU1rPMouYlZJ9W+6YHLjf/jpr4W1w6LKKXX3ah
+    │ h4VLtlOmrOLA21E7RQ0PwoE6nT7DAm1DsMFCXy7lyp3u5IXGahnJddWCb0Px3RTm
+    │ PZgOt+YAGJDsP46ngl5LxhilMK5f5R8v5n1lJ/XzFcXCEN4i/d8A1jx9DQx4CJN1
+    │ wp/WZzJ6GjnCqMCdOBlQ2eNmhR+q1bAI79kSv86ahaM/aS1FvHMz8ppzwkRhv5jY
+    │ eR9aRlAwaCPOjbWhYJt/xveOWmxCdg5ta+Pj5g+41wHZyNf9aqR314aKwsxo2AYH
+    │ uUe+PgpsHbe1sQTkb/W1OfSCiQEzBBABCAAdFiEEcziXMGntP0Q/TTffpk/VsXrb
+    │ OagFAmZXO+kACgkQpk/VsXrbOajGgwf8CAXJwSIhGOWFSgV6vpvZPChTsgteZxhT
+    │ 8NrJJLxL8X34Rw5YctSli4akkchTonm5RRp/SlvI2fPe0o6q2ymF4BASPJ/oSI3p
+    │ Gs/jwctHz8hwaVN0xQ4SBXgquIFWrLRNOjCxEV/vMRJRzuF9jrrdv3vxZEugETI+
+    │ rnoEZu2Z2ZlMj7PPeiScf8dFXax67+Xi5S2KJCaXm1QGAJvttHrwsbBAIE9CVUg4
+    │ UmXwADQ6HkOKjY+QS5AP8Ak1dg8/oadgyMqB4GrcE44KUpo4YafP37XnwXfQNKpk
+    │ Rb0bO9Qm9lM/LhPulBY8WIPkmrFCVhGTE6K5ZvI59R4nECHHx24/LYkBMwQQAQgA
+    │ HRYhBFc7/Ws9j7xkEHmmq6v1vYJ72b9iBQJmVzzzAAoJEKv1vYJ72b9iPPIIAJ5k
+    │ hTz2d7CaJefHzoraogKSIeBnA3OR+nDgdDl9Mp8i2WLGu9YYhIrPU0iSVw8jqa8t
+    │ GIjCw4/bS9HN8oub2Ip802xDLugCz1Yz6CXjCXN2rlNPsdBV8IIKNHOv93qMvnZS
+    │ DwyBUAvAs4XzF7zbYgfZ30B0gRI0g0+Nt44oDOn3PfO/kNUJyBVPT9m7l3JUHuZT
+    │ FPOD8a0oJPvW+iYlSkmPELBvgehsX7MVLoeQ5qtS1KkuWr+y1wqD5kxqabMPcfdU
+    │ jAr4ssXs/pSsYJVyS4CuUWkY4FiCJm4KtU+XPDs1RCTzMkW6HHgSebocTZzLETYw
+    │ XsDx80qd21UAdGc116qJAjMEEAEIAB0WIQTWeGzjA9mpAimY3GzIRk1UmvdcCgUC
+    │ ZldKYgAKCRDIRk1UmvdcCoG/D/9qLmHYOGnsmedUbgtLmuBJOuA6oqnaWxYI45eV
+    │ +vaAaI2+QfRoJTrjklTXv29Pi4LTzN5YBySSIkv/z9ry5Xsz5yroNY9Xb6JdrqOt
+    │ fLa/U0wddNuJbmIom4gUPXGInhHUBbP6mNz+s6e2ukBEWvb2XIsGe5v291QXMohQ
+    │ /PT8zTIwNYaw2zVF6Sa/0spA9/9XA5BdUcrtl7xPgYL7pLVmKYGJlCf5TOaWfLDJ
+    │ mIMeeUznVK9vK+vT+YqUPfFyIqO7dvio/+MRFjePoD6csT4UBT009ugy8vrYg2YR
+    │ K9uaRxP3laz9b6xdUM648ycUQLoI4fLhyKAHwPU9/Q+4rOFdrL72ZGVKzv1XOB0H
+    │ VXf0/E4JmJBydM7AyXHNxIPDtNFydosGn6VZsEvSPZdQSCsCeBs9UuBWgwFb1XBB
+    │ 61XiHGnheb3U3ZRkajS1ZNdxfohHrBzHnd8tbDkv5Rq+XoUmDauoeM0VcN15hl4a
+    │ M/JzkeOrHuJicn3mg+HRHxQSCl3D37bVQT7O36n7cff22GykT7XQUBBxMlhKzygD
+    │ SgdQUtSEt0eu7AXIvr6yl0kobgZQS3wzUIaY0JEuv2ahtEXXjoPzCVWB2OHIpPbu
+    │ D58cpyyEVqr+ZecaI4HlaO9lVShf+K0rf/6DC12rC2gNzzv/fCIinDiqiMsPTfEM
+    │ fduRSYkBswQQAQgAHRYhBBPIKmO2A1dhVuMKTqDqmBtmsNlnBQJmV1HlAAoJEKDq
+    │ mBtmsNlnhI4L/0MHtfCZ2nuKTF/BkxJ7oB3Uule0tWiFj5SU97GjcVj1LgawGY7Y
+    │ +zoyEd6Twpl6H/+QkZBB55Bf8+cTzRbDzH1Og0fSORu0pGC0uxWdYu1sTLeTnn93
+    │ mesXAvevHFNbsPchIWwsVJopTdzMWuAQS5hMMMtNb/14ZfnBadzhjvaJeH3DlZVK
+    │ 0cGFp0qfbMfjr9yRJzQ1IkiXsS4G4uKg9T+KRsPr4+JalurWJgLnBXZGetNNjjUa
+    │ UCV1KZY/iWCAlZjkZ5z7yBRj5nUWLb5AVouEQPEDbn+i/0uEjukC+G6EMq2mgbrh
+    │ m0bFHbHAYBaf9EH0eP799HpoAx2aziDB5igAC516i3BnqxINI9mXHh92tU/H797I
+    │ oYZvpBsAHDWDHj6O74jwk5lXF5Qwri8gjA8aTudmuQX3uX4h0/FyGGQJW4/wWecH
+    │ /1fMuvHHyRtOSsJsheDwcSjrw5WlsyNjvSIbBPV2fIx60W2haVMUVX6CrxAeq44F
+    │ UYda9m8fOnaIew==
+    │ =TEOn
+    │ -----END PGP PUBLIC KEY BLOCK-----
+file             /etc/apt/keyrings/sury-php.gpg 0644 root:root
+                 ↳ run apt-get update
+    │ <binary: 3182 bytes>
+file             /etc/apt/sources.list.d/trellis-nginx.sources 0644 root:root
+                 ↳ run apt-get update
     │ # Managed by Trellis.
     │ Types: deb
     │ URIs: https://nginx.org/packages/debian
     │ Suites: trixie
     │ Components: nginx
     │ Signed-By: /etc/apt/keyrings/nginx.asc
-file          /etc/apt/sources.list.d/trellis-sury-php.sources 0644 root:root
-              ↳ run apt-get update
+file             /etc/apt/sources.list.d/trellis-sury-php.sources 0644 root:root
+                 ↳ run apt-get update
     │ # Managed by Trellis.
     │ Types: deb
     │ URIs: https://packages.sury.org/php/
@@ -27,42 +221,40 @@ file          /etc/apt/sources.list.d/trellis-sury-php.sources 0644 root:root
     │ Signed-By: /etc/apt/keyrings/sury-php.gpg
 
 == packages
-package       ca-certificates
-package       certbot
-package       curl
-package       fail2ban
-package       git
-package       gnupg
-package       mariadb-client
-package       nftables
-package       nginx
-package       openssl
-package       php8.4-bcmath
-package       php8.4-cli
-package       php8.4-curl
-package       php8.4-fpm
-package       php8.4-imagick
-package       php8.4-intl
-package       php8.4-mbstring
-package       php8.4-mysql
-package       php8.4-xml
-package       php8.4-zip
-package       python3-systemd
-package       unattended-upgrades
-package       unzip
-package       zstd
+package          ca-certificates
+package          certbot
+package          curl
+package          fail2ban
+package          git
+package          gnupg
+package          mariadb-client
+package          nftables
+package          nginx
+package          openssl
+package          php8.4-bcmath
+package          php8.4-cli
+package          php8.4-curl
+package          php8.4-fpm
+package          php8.4-imagick
+package          php8.4-intl
+package          php8.4-mbstring
+package          php8.4-mysql
+package          php8.4-xml
+package          php8.4-zip
+package          python3-systemd
+package          unattended-upgrades
+package          unzip
+package          zstd
 
 == identity
-file          /etc/sysusers.d/trellis.conf 0644 root:root
-              ↳ run systemd-sysusers
+file             /etc/sysusers.d/trellis.conf 0644 root:root
+                 ↳ run systemd-sysusers
     │ # Managed by Trellis.
-    │ u admin - "Trellis admin" /home/admin /bin/bash
+    │ u admin - "trellis admin" /home/admin /bin/bash
     │ m admin sudo
-    │ # Primary group www-data, so files the web user creates (deploys, uploads)
-    │ # are readable by nginx.
-    │ u web -:www-data "Trellis web" /home/web /bin/bash
-file          /etc/tmpfiles.d/trellis.conf 0644 root:root
-              ↳ run systemd-tmpfiles --create /etc/tmpfiles.d/trellis.conf
+    │ u web -:www-data "trellis web" /home/web /bin/bash
+file             /etc/tmpfiles.d/trellis.conf 0644 root:root
+                 ↳ run systemd-tmpfiles --create /etc/tmpfiles.d/trellis.conf
     │ # Managed by Trellis.
     │ d /home/admin 0750 admin admin -
     │ d /home/admin/.ssh 0700 admin admin -
@@ -79,34 +271,34 @@ file          /etc/tmpfiles.d/trellis.conf 0644 root:root
     │ d /srv/www/example.com/shared/uploads 0755 web www-data -
 
 == files
-download      /usr/local/bin/composer ← https://getcomposer.org/download/latest-2.x/composer.phar (unpinned)
-download      /usr/local/bin/wp ← https://github.com/wp-cli/wp-cli/releases/download/v2.12.0/wp-cli-2.12.0.phar (unpinned)
-exec          skel:admin: runuser -u admin -- /bin/sh -c for f in .bashrc .profile .bash_logout; do [ -e "/home/admin/$f" ] || cp "/etc/skel/$f" "/home/admin/$f"; done
-exec          skel:web: runuser -u web -- /bin/sh -c for f in .bashrc .profile .bash_logout; do [ -e "/home/web/$f" ] || cp "/etc/skel/$f" "/home/web/$f"; done
-file          /etc/apt/apt.conf.d/20auto-upgrades 0644 root:root
+download         /usr/local/bin/composer ← https://getcomposer.org/download/latest-2.x/composer.phar (unpinned)
+download         /usr/local/bin/wp ← https://github.com/wp-cli/wp-cli/releases/download/v2.12.0/wp-cli-2.12.0.phar (unpinned)
+exec             skel:admin: runuser -u admin -- /bin/sh -c for f in .bashrc .profile .bash_logout; do [ -e "/home/admin/$f" ] || cp "/etc/skel/$f" "/home/admin/$f"; done
+exec             skel:web: runuser -u web -- /bin/sh -c for f in .bashrc .profile .bash_logout; do [ -e "/home/web/$f" ] || cp "/etc/skel/$f" "/home/web/$f"; done
+file             /etc/apt/apt.conf.d/20auto-upgrades 0644 root:root
     │ // Managed by Trellis.
     │ APT::Periodic::Update-Package-Lists "1";
     │ APT::Periodic::Unattended-Upgrade "1";
-file          /etc/apt/apt.conf.d/52trellis-unattended-upgrades 0644 root:root
-    │ // Managed by Trellis (auto_updates: all).
+file             /etc/apt/apt.conf.d/52trellis-unattended-upgrades 0644 root:root
+    │ // Managed by Trellis. (auto_updates: all).
     │ Unattended-Upgrade::Origins-Pattern {
     │ 	"origin=Debian,codename=${distro_codename}-updates";
     │ 	"origin=deb.sury.org,codename=${distro_codename}";
     │ 	"origin=nginx,codename=${distro_codename}";
     │ };
     │ Dpkg::Options { "--force-confdef"; "--force-confold"; };
-file          /etc/fail2ban/filter.d/wordpress-wp-login.conf 0644 root:root
-              ↳ restart fail2ban.service (check: fail2ban-client -t)
+file             /etc/fail2ban/filter.d/wordpress-wp-login.conf 0644 root:root
+                 ↳ restart fail2ban.service (check: fail2ban-client -t)
     │ # Managed by Trellis.
     │ [Definition]
     │ failregex = ^<HOST> .* "POST [^"]*wp-login\.php[^"]*" 200
-file          /etc/fail2ban/filter.d/wordpress-xmlrpc.conf 0644 root:root
-              ↳ restart fail2ban.service (check: fail2ban-client -t)
+file             /etc/fail2ban/filter.d/wordpress-xmlrpc.conf 0644 root:root
+                 ↳ restart fail2ban.service (check: fail2ban-client -t)
     │ # Managed by Trellis.
     │ [Definition]
     │ failregex = ^<HOST> .* "POST [^"]*xmlrpc\.php[^"]*" 200
-file          /etc/fail2ban/jail.d/trellis-wordpress.local 0644 root:root
-              ↳ restart fail2ban.service (check: fail2ban-client -t)
+file             /etc/fail2ban/jail.d/trellis-wordpress.local 0644 root:root
+                 ↳ restart fail2ban.service (check: fail2ban-client -t)
     │ # Managed by Trellis.
     │ [wordpress-wp-login]
     │ enabled = true
@@ -121,8 +313,8 @@ file          /etc/fail2ban/jail.d/trellis-wordpress.local 0644 root:root
     │ filter = wordpress-xmlrpc
     │ port = http,https
     │ logpath = /srv/www/*/logs/access.log
-file          /etc/fail2ban/jail.d/trellis.local 0644 root:root
-              ↳ restart fail2ban.service (check: fail2ban-client -t)
+file             /etc/fail2ban/jail.d/trellis.local 0644 root:root
+                 ↳ restart fail2ban.service (check: fail2ban-client -t)
     │ # Managed by Trellis.
     │ [DEFAULT]
     │ banaction = nftables-multiport
@@ -135,7 +327,7 @@ file          /etc/fail2ban/jail.d/trellis.local 0644 root:root
     │ 
     │ [sshd]
     │ enabled = true
-file          /etc/letsencrypt/renewal-hooks/deploy/trellis 0755 root:root
+file             /etc/letsencrypt/renewal-hooks/deploy/trellis 0755 root:root
     │ #!/bin/sh
     │ # Managed by Trellis: copy renewed certificates into /etc/nginx/ssl.
     │ set -eu
@@ -143,7 +335,7 @@ file          /etc/letsencrypt/renewal-hooks/deploy/trellis 0755 root:root
     │ install -m 0644 "$RENEWED_LINEAGE/fullchain.pem" "/etc/nginx/ssl/$name.crt"
     │ install -m 0600 "$RENEWED_LINEAGE/privkey.pem" "/etc/nginx/ssl/$name.key"
     │ systemctl reload nginx.service
-file          /etc/logrotate.d/trellis-sites 0644 root:root
+file             /etc/logrotate.d/trellis-sites 0644 root:root
     │ # Managed by Trellis.
     │ /srv/www/*/logs/*.log {
     │   daily
@@ -158,43 +350,38 @@ file          /etc/logrotate.d/trellis-sites 0644 root:root
     │     systemctl kill --kill-whom=main --signal=USR1 nginx.service 2>/dev/null || true
     │   endscript
     │ }
-file          /etc/nftables.conf 0755 root:root
-              ↳ reload nftables.service (check: nft -c -f /etc/nftables.conf)
+file             /etc/nftables.conf 0755 root:root
+                 ↳ reload nftables.service (check: nft -c -f /etc/nftables.conf)
     │ #!/usr/sbin/nft -f
-    │ # Managed by Trellis. Only the `inet trellis` table is managed, so rules
-    │ # owned by other software (e.g. Podman networking) are left alone.
+    │ # Managed by Trellis.
+    │ flush ruleset
     │ 
-    │ table inet trellis
-    │ delete table inet trellis
-    │ 
-    │ table inet trellis {
-    │   set ssh_meter4 { type ipv4_addr; flags dynamic; timeout 5m; }
-    │   set ssh_meter6 { type ipv6_addr; flags dynamic; timeout 5m; }
-    │ 
+    │ table inet filter {
     │   chain input {
     │     type filter hook input priority filter; policy drop;
     │ 
-    │     ct state established,related accept
+    │     iif "lo" accept
     │     ct state invalid drop
-    │     iif lo accept
-    │     meta l4proto { icmp, ipv6-icmp } accept
+    │     ct state established,related accept
+    │     ip protocol icmp limit rate 10/second accept
+    │     ip6 nexthdr ipv6-icmp limit rate 10/second accept
     │ 
-    │     tcp dport 22 ct state new add @ssh_meter4 { ip saddr limit rate over 20/minute burst 20 packets } drop
-    │     tcp dport 22 ct state new add @ssh_meter6 { ip6 saddr limit rate over 20/minute burst 20 packets } drop
-    │     tcp dport 22 accept
-    │ 
-    │     tcp dport { 80, 443 } accept
+    │     tcp dport 22 ct state new limit rate 10/minute burst 20 packets accept
+    │     tcp dport 80 accept
+    │     tcp dport 443 accept
     │     udp dport 443 accept
     │   }
-    │ 
+    │   chain forward {
+    │     type filter hook forward priority filter; policy drop;
+    │   }
     │   chain output {
     │     type filter hook output priority filter; policy accept;
     │   }
     │ }
-file          /etc/nginx/conf.d/default.conf (absent)
-              ↳ reload nginx.service (check: nginx -t)
-file          /etc/nginx/nginx.conf 0644 root:root
-              ↳ reload nginx.service (check: nginx -t)
+file             /etc/nginx/conf.d/default.conf (absent)
+                 ↳ reload nginx.service (check: nginx -t)
+file             /etc/nginx/nginx.conf 0644 root:root
+                 ↳ reload nginx.service (check: nginx -t)
     │ # Managed by Trellis. Add http-level config in server/nginx/http.d/.
     │ include modules-enabled/*.conf;
     │ user www-data www-data;
@@ -299,40 +486,9 @@ file          /etc/nginx/nginx.conf 0644 root:root
     │   include conf.d/*.conf;
     │   include sites/*.conf;
     │ }
-file          /etc/nginx/sites/00-no-default.conf 0644 root:root
-              ↳ reload nginx.service (check: nginx -t)
-    │ # Managed by Trellis. Drop requests for unknown hosts.
-    │ server {
-    │   listen 80 default_server deferred;
-    │   listen [::]:80 default_server deferred;
-    │   listen 443 ssl default_server deferred;
-    │   listen [::]:443 ssl default_server deferred;
-    │   # nginx needs exactly one QUIC listener per address with reuseport.
-    │   listen 443 quic reuseport default_server;
-    │   listen [::]:443 quic reuseport default_server;
-    │   ssl_reject_handshake on;
-    │   server_name _;
-    │   location ^~ /.well-known/acme-challenge/ {
-    │     root /srv/www/acme;
-    │   }
-    │   location / {
-    │     return 444;
-    │   }
-    │ }
-file          /etc/nginx/sites/example.com.conf 0644 root:root
-              ↳ reload nginx.service (check: nginx -t)
-    │ # Managed by Trellis. Add server-level config in server/nginx/sites/example.com/.
-    │ server {
-    │   listen 80;
-    │   listen [::]:80;
-    │   server_name example.com;
-    │   location ^~ /.well-known/acme-challenge/ {
-    │     root /srv/www/acme;
-    │   }
-    │   location / {
-    │     return 301 https://$host$request_uri;
-    │   }
-    │ }
+file             /etc/nginx/sites-available/example.com.https.conf 0644 root:root
+                 ↳ reload nginx.service (check: nginx -t)
+    │ # Managed by Trellis. Add server-level config in server/files/etc/nginx/includes.d/example.com/.
     │ 
     │ server {
     │   listen 443 ssl;
@@ -364,7 +520,7 @@ file          /etc/nginx/sites/example.com.conf 0644 root:root
     │   add_header Content-Security-Policy "frame-ancestors 'self'" always;
     │   add_header Access-Control-Allow-Origin $cors;
     │   # Long browser cache lifetimes are opt-in (as in Trellis): add
-    │   # `expires $expires;` in server/nginx/sites/example.com/.
+    │   # `expires $expires;` in server/files/etc/nginx/includes.d/example.com/.
     │ 
     │   ssl_certificate     /etc/nginx/ssl/example.com.crt;
     │   ssl_certificate_key /etc/nginx/ssl/example.com.key;
@@ -406,7 +562,41 @@ file          /etc/nginx/sites/example.com.conf 0644 root:root
     │     fastcgi_pass unix:/run/php/example.com.sock;
     │   }
     │ }
-file          /etc/php/8.4/cli/conf.d/90-trellis.ini 0644 root:root
+file             /etc/nginx/sites/00-no-default.conf 0644 root:root
+                 ↳ reload nginx.service (check: nginx -t)
+    │ # Managed by Trellis. Drop requests for unknown hosts.
+    │ server {
+    │   listen 80 default_server deferred;
+    │   listen [::]:80 default_server deferred;
+    │   listen 443 ssl default_server deferred;
+    │   listen [::]:443 ssl default_server deferred;
+    │   # nginx needs exactly one QUIC listener per address with reuseport.
+    │   listen 443 quic reuseport default_server;
+    │   listen [::]:443 quic reuseport default_server;
+    │   ssl_reject_handshake on;
+    │   server_name _;
+    │   location ^~ /.well-known/acme-challenge/ {
+    │     root /srv/www/acme;
+    │   }
+    │   location / {
+    │     return 444;
+    │   }
+    │ }
+file             /etc/nginx/sites/example.com.http.conf 0644 root:root
+                 ↳ reload nginx.service (check: nginx -t)
+    │ # Managed by Trellis. Add server-level config in server/files/etc/nginx/includes.d/example.com/.
+    │ server {
+    │   listen 80;
+    │   listen [::]:80;
+    │   server_name example.com;
+    │   location ^~ /.well-known/acme-challenge/ {
+    │     root /srv/www/acme;
+    │   }
+    │   location / {
+    │     return 301 https://$host$request_uri;
+    │   }
+    │ }
+file             /etc/php/8.4/cli/conf.d/90-trellis.ini 0644 root:root
     │ ; Managed by Trellis. Add overrides in server/php/conf.d/ or php.ini in trellis.yml.
     │ date.timezone = Etc/UTC
     │ display_errors = Off
@@ -436,8 +626,8 @@ file          /etc/php/8.4/cli/conf.d/90-trellis.ini 0644 root:root
     │ session.cookie_secure = Off
     │ session.upload_progress.enabled = Off
     │ upload_max_filesize = 25M
-file          /etc/php/8.4/fpm/conf.d/90-trellis.ini 0644 root:root
-              ↳ reload php8.4-fpm.service (check: php-fpm8.4 -t)
+file             /etc/php/8.4/fpm/conf.d/90-trellis.ini 0644 root:root
+                 ↳ reload php8.4-fpm.service (check: php-fpm8.4 -t)
     │ ; Managed by Trellis. Add overrides in server/php/conf.d/ or php.ini in trellis.yml.
     │ date.timezone = Etc/UTC
     │ display_errors = Off
@@ -467,8 +657,8 @@ file          /etc/php/8.4/fpm/conf.d/90-trellis.ini 0644 root:root
     │ session.cookie_secure = Off
     │ session.upload_progress.enabled = Off
     │ upload_max_filesize = 25M
-file          /etc/php/8.4/fpm/php-fpm.conf 0644 root:root
-              ↳ reload php8.4-fpm.service (check: php-fpm8.4 -t)
+file             /etc/php/8.4/fpm/php-fpm.conf 0644 root:root
+                 ↳ reload php8.4-fpm.service (check: php-fpm8.4 -t)
     │ ; Managed by Trellis. Pools are in pool.d/.
     │ [global]
     │ pid = /run/php/php8.4-fpm.pid
@@ -481,8 +671,8 @@ file          /etc/php/8.4/fpm/php-fpm.conf 0644 root:root
     │ ; killing them.
     │ process_control_timeout = 10s
     │ include = /etc/php/8.4/fpm/pool.d/*.conf
-file          /etc/php/8.4/fpm/pool.d/example.com.conf 0644 root:root
-              ↳ reload php8.4-fpm.service (check: php-fpm8.4 -t)
+file             /etc/php/8.4/fpm/pool.d/example.com.conf 0644 root:root
+                 ↳ reload php8.4-fpm.service (check: php-fpm8.4 -t)
     │ ; Managed by Trellis.
     │ [example.com]
     │ user = web
@@ -506,52 +696,33 @@ file          /etc/php/8.4/fpm/pool.d/example.com.conf 0644 root:root
     │ php_admin_flag[log_errors] = on
     │ php_admin_value[error_log] = syslog
     │ php_admin_value[syslog.ident] = example_com_php
-file          /etc/php/8.4/fpm/pool.d/www.conf (absent)
-              ↳ reload php8.4-fpm.service (check: php-fpm8.4 -t)
-file          /etc/ssh/sshd_config.d/10-trellis.conf 0644 root:root
-              ↳ reload ssh.service (check: sshd -t)
+file             /etc/php/8.4/fpm/pool.d/www.conf (absent)
+                 ↳ reload php8.4-fpm.service (check: php-fpm8.4 -t)
+file             /etc/ssh/sshd_config.d/10-trellis.conf 0644 root:root
+                 ↳ reload ssh.service (check: sshd -t)
     │ # Managed by Trellis.
-    │ # Keys only (access.admins, like admin's). The CLI provisions as root.
     │ PermitRootLogin prohibit-password
     │ PasswordAuthentication no
     │ KbdInteractiveAuthentication no
-    │ PubkeyAuthentication yes
+    │ PermitEmptyPasswords no
     │ X11Forwarding no
-    │ AllowAgentForwarding yes
-    │ # Local forwarding only (database tunnels); no remote/reverse forwarding.
-    │ AllowTcpForwarding local
-    │ LoginGraceTime 30
-    │ DebianBanner no
-    │ # Encrypted keepalives instead of spoofable TCP ones.
-    │ TCPKeepAlive no
-    │ ClientAliveInterval 300
-    │ ClientAliveCountMax 3
-    │ HostKey /etc/ssh/ssh_host_ed25519_key
-    │ HostKey /etc/ssh/ssh_host_rsa_key
-    │ # Subtract weak algorithms from OpenSSH's defaults rather than listing
-    │ # allowed ones, so new defaults (post-quantum key exchange) still arrive.
-    │ KexAlgorithms -ecdh-sha2-*,diffie-hellman-group14-sha256
-    │ MACs -*sha1*,umac-64*
-file          /etc/sudoers.d/90-trellis 0440 root:root
+file             /etc/sudoers.d/90-trellis 0440 root:root
     │ # Managed by Trellis.
     │ admin ALL=(ALL) NOPASSWD:ALL
     │ web ALL=(root) NOPASSWD: /usr/bin/systemctl reload php8.4-fpm.service, /usr/sbin/service php8.4-fpm reload
-file          /etc/systemd/journald.conf.d/50-trellis.conf 0644 root:root
-              ↳ restart systemd-journald.service
+file             /etc/systemd/journald.conf.d/50-trellis.conf 0644 root:root
+                 ↳ restart systemd-journald.service
     │ # Managed by Trellis.
     │ [Journal]
-    │ SystemMaxUse=512M
-file          /etc/systemd/system/php8.4-fpm.service.d/50-trellis-sandbox.conf 0644 root:root
-              ↳ run systemctl daemon-reload
-              ↳ restart php8.4-fpm.service (check: php-fpm8.4 -t)
+    │ Storage=persistent
+    │ SystemMaxUse=500M
+    │ MaxRetentionSec=1month
+file             /etc/systemd/system/php8.4-fpm.service.d/50-trellis-sandbox.conf 0644 root:root
+                 ↳ run systemctl daemon-reload
+                 ↳ restart php8.4-fpm.service (check: php-fpm8.4 -t)
     │ # Managed by Trellis.
     │ [Service]
-    │ # Sandbox for code that runs WordPress (PHP-FPM and WP-Cron). WordPress
-    │ # and its plugins can't reach home directories (SSH keys, shell startup
-    │ # files, the deploy agent), use sudo, or write system directories. Files
-    │ # under /srv/www and /tmp work exactly as before.
     │ ProtectHome=yes
-    │ # Trellis's state, and the lock deploys take.
     │ InaccessiblePaths=-/var/lib/trellis
     │ ProtectSystem=full
     │ NoNewPrivileges=yes
@@ -566,11 +737,11 @@ file          /etc/systemd/system/php8.4-fpm.service.d/50-trellis-sandbox.conf 0
     │ RestrictSUIDSGID=yes
     │ RestrictRealtime=yes
     │ LockPersonality=yes
-file          /etc/systemd/system/swapfile.swap 0644 root:root
-              ↳ run systemctl daemon-reload
+file             /etc/systemd/system/swapfile.swap 0644 root:root
+                 ↳ run systemctl daemon-reload
     │ # Managed by Trellis.
     │ [Unit]
-    │ Description=Trellis swap file
+    │ Description=Swap file
     │ ConditionPathExists=/swapfile
     │ 
     │ [Swap]
@@ -578,8 +749,8 @@ file          /etc/systemd/system/swapfile.swap 0644 root:root
     │ 
     │ [Install]
     │ WantedBy=swap.target
-file          /etc/systemd/system/wp-cron-example-com.service 0644 root:root
-              ↳ run systemctl daemon-reload
+file             /etc/systemd/system/wp-cron-example-com.service 0644 root:root
+                 ↳ run systemctl daemon-reload
     │ # Managed by Trellis.
     │ [Unit]
     │ Description=WP-Cron for example.com
@@ -595,12 +766,7 @@ file          /etc/systemd/system/wp-cron-example-com.service 0644 root:root
     │ Group=www-data
     │ WorkingDirectory=/srv/www/example.com/current
     │ ExecStart=/usr/local/bin/wp cron event run --due-now
-    │ # Sandbox for code that runs WordPress (PHP-FPM and WP-Cron). WordPress
-    │ # and its plugins can't reach home directories (SSH keys, shell startup
-    │ # files, the deploy agent), use sudo, or write system directories. Files
-    │ # under /srv/www and /tmp work exactly as before.
     │ ProtectHome=yes
-    │ # Trellis's state, and the lock deploys take.
     │ InaccessiblePaths=-/var/lib/trellis
     │ ProtectSystem=full
     │ NoNewPrivileges=yes
@@ -615,9 +781,9 @@ file          /etc/systemd/system/wp-cron-example-com.service 0644 root:root
     │ RestrictSUIDSGID=yes
     │ RestrictRealtime=yes
     │ LockPersonality=yes
-file          /etc/systemd/system/wp-cron-example-com.timer 0644 root:root
-              ↳ run systemctl daemon-reload
-              ↳ restart wp-cron-example-com.timer
+file             /etc/systemd/system/wp-cron-example-com.timer 0644 root:root
+                 ↳ run systemctl daemon-reload
+                 ↳ restart wp-cron-example-com.timer
     │ # Managed by Trellis.
     │ [Unit]
     │ Description=WP-Cron for example.com
@@ -629,35 +795,29 @@ file          /etc/systemd/system/wp-cron-example-com.timer 0644 root:root
     │ 
     │ [Install]
     │ WantedBy=timers.target
-file          /home/admin/.ssh/authorized_keys 0600 admin:admin
+file             /home/admin/.ssh/authorized_keys 0600 admin:admin
     │ # Managed by Trellis.
     │ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleAdminKey admin@example
-file          /home/web/.ssh/authorized_keys 0600 web:www-data
+file             /home/web/.ssh/authorized_keys 0600 web:www-data
     │ # Managed by Trellis.
     │ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleAdminKey admin@example
-file          /root/.ssh/authorized_keys 0600 root:root
+file             /root/.ssh/authorized_keys 0600 root:root
     │ # Managed by Trellis.
     │ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleAdminKey admin@example
-file          /srv/www/example.com/shared/.env 0600 web:www-data
+file             /srv/www/example.com/shared/.env 0600 web:www-data
     │ <sensitive: 409 bytes>
 
-== certs
-cert          example.com letsencrypt [example.com]
-              ↳ reload nginx.service (check: nginx -t)
-
-== data
-database      staging-db.abc123.us-east-1.rds.amazonaws.com/example_com_production
-database_user staging-db.abc123.us-east-1.rds.amazonaws.com/example_com@% → example_com_production
-
 == services
-service       fail2ban.service enabled active
-service       nftables.service enabled active
-service       nginx.service enabled active
-service       php8.4-fpm.service enabled active
-service       wp-cron-example-com.timer enabled active
+unit             fail2ban.service enabled active
+unit             nftables.service enabled active
+unit             nginx.service enabled active
+unit             php8.4-fpm.service enabled active
+unit             wp-cron-example-com.timer enabled active
 
-== exec
-exec          swapfile: /bin/sh -c set -e
+== post
+acme/cert        example.com
+                 ↳ reload nginx.service (check: nginx -t)
+exec             swapfile: /bin/sh -c set -e
 if [ ! -e /swapfile ] && [ -z "$(swapon --noheadings --show=NAME)" ]; then
   mem=$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo); s=$(( mem < 2048 ? mem : 2048 )); [ "$s" -ge 512 ] || s=512; size="${s}M"
   fallocate -l "$size" /swapfile
@@ -666,3 +826,5 @@ if [ ! -e /swapfile ] && [ -z "$(swapon --noheadings --show=NAME)" ]; then
 fi
 if [ -e /swapfile ]; then systemctl enable --now swapfile.swap; fi
 
+mariadb/database staging-db.abc123.us-east-1.rds.amazonaws.com/example_com_production
+mariadb/user     staging-db.abc123.us-east-1.rds.amazonaws.com/example_com@%

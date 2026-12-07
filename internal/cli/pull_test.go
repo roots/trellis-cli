@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/roots/trellis-cli/v2/internal/host/hosttest"
+	"github.com/roots/trellis-cli/v2/internal/trellistest"
 )
 
 const pullYML = `version: 1
@@ -34,15 +34,15 @@ environments:
 
 // newPullEnv is a project with three servers, whose sites have content in
 // production and development.
-func newPullEnv(t *testing.T) (e *env, servers map[string]*hosttest.Fake) {
+func newPullEnv(t *testing.T) (e *env, servers map[string]*trellistest.Fake) {
 	t.Helper()
 	e = newEnv(t, "minimal")
 	writeYML(t, e, pullYML)
-	servers = map[string]*hosttest.Fake{}
-	e.ssh.Hosts = map[string]*hosttest.Fake{}
+	servers = map[string]*trellistest.Fake{}
+	e.ssh.Hosts = map[string]*trellistest.Fake{}
 	for name, addr := range map[string]string{"development": "203.0.113.1", "staging": "203.0.113.2", "production": "203.0.113.3"} {
-		h := hosttest.New()
-		h.Files["/srv/www/example.com/current"] = &hosttest.File{}
+		h := trellistest.New()
+		h.Files["/srv/www/example.com/current"] = &trellistest.File{}
 		h.SetTables("example_com_"+name, nil)
 		servers[name], e.ssh.Hosts[addr] = h, h
 	}
@@ -161,18 +161,18 @@ func TestPullRefuses(t *testing.T) {
 // the side's that failed.
 func TestPullFails(t *testing.T) {
 	for name, c := range map[string]struct {
-		setup func(servers map[string]*hosttest.Fake)
+		setup func(servers map[string]*trellistest.Fake)
 		want  string
 	}{
-		"dump fails":  {func(s map[string]*hosttest.Fake) { s["production"].DumpFails = true }, "Error: 203.0.113.3: the dump failed: mariadb-dump: Lost connection"},
-		"dump is cut": {func(s map[string]*hosttest.Fake) { s["production"].DumpCut = true }, "the dump is cut off"},
-		"import fails": {func(s map[string]*hosttest.Fake) {
+		"dump fails":  {func(s map[string]*trellistest.Fake) { s["production"].DumpFails = true }, "Error: 203.0.113.3: the dump failed: mariadb-dump: Lost connection"},
+		"dump is cut": {func(s map[string]*trellistest.Fake) { s["production"].DumpCut = true }, "the dump is cut off"},
+		"import fails": {func(s map[string]*trellistest.Fake) {
 			s["development"].Fail["mariadb --sandbox"] = "ERROR 1114: the table is full"
 		}, "ERROR 1114"},
-		"after fails": {func(s map[string]*hosttest.Fake) {
+		"after fails": {func(s map[string]*trellistest.Fake) {
 			s["development"].Fail["unshare"] = "exit status 1"
 		}, "pull.after: "},
-		"swap fails": {func(s map[string]*hosttest.Fake) { s["development"].RenameFails = "ERROR 1205" }, "was busy"},
+		"swap fails": {func(s map[string]*trellistest.Fake) { s["development"].RenameFails = "ERROR 1205" }, "was busy"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, servers := newPullEnv(t)

@@ -1,6 +1,6 @@
-// Package remotetest fakes SSH for tests: commands go to an in-process
-// agent and a fake host, so the real client, protocol and agent run without
-// a network or VM.
+// Package remotetest fakes SSH for Layer 3 tests by running the real
+// core/v1 agent Server (wired with Trellis's providers and extension modes)
+// in-process against a trellistest.Fake host.
 package remotetest
 
 import (
@@ -15,14 +15,19 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/roots/trellis-cli/v2/internal/agent"
-	"github.com/roots/trellis-cli/v2/internal/engine"
-	"github.com/roots/trellis-cli/v2/internal/host/hosttest"
+	"github.com/roots/trellis-cli/v2/internal/apps/release"
+	"github.com/roots/trellis-cli/v2/internal/content"
+	"github.com/roots/trellis-cli/v2/internal/core/agent"
+	"github.com/roots/trellis-cli/v2/internal/core/engine"
+	"github.com/roots/trellis-cli/v2/internal/core/state"
+	"github.com/roots/trellis-cli/v2/internal/overlay/modules"
+	"github.com/roots/trellis-cli/v2/internal/providers/acme"
+	"github.com/roots/trellis-cli/v2/internal/providers/mariadb"
 	"github.com/roots/trellis-cli/v2/internal/remote"
+	"github.com/roots/trellis-cli/v2/internal/trellistest"
 )
 
-// New is a FakeSSH for h that lets users log in.
-func New(h *hosttest.Fake, users ...string) *FakeSSH {
+func New(h *trellistest.Fake, users ...string) *FakeSSH {
 	f := &FakeSSH{Host: h, Users: map[string]bool{}, Installed: map[string]bool{}}
 	for _, u := range users {
 		f.Users[u] = true
@@ -30,33 +35,21 @@ func New(h *hosttest.Fake, users ...string) *FakeSSH {
 	return f
 }
 
-// FakeSSH simulates `ssh user@host -- <remote>` by dispatching on the
-// remote command, running the agent in-process against a fake host. This
-// exercises the real client, protocol and agent without a network or VM.
 type FakeSSH struct {
-	mu        sync.Mutex
-	Host      *hosttest.Fake
-	Hosts     map[string]*hosttest.Fake // by address; falls back to host
-	Users     map[string]bool           // users allowed to log in
-	Installed map[string]bool
-	Uploads   int
-	Calls     []string
-	// passwordSudo makes sudo ask non-root users for a password (which
-	// Trellis never sends), so sudo -n fails.
-	PasswordSudo bool
-	// unknownHostKey fails every login as ssh does under
-	// StrictHostKeyChecking=yes without a known_hosts entry.
+	mu             sync.Mutex
+	Host           *trellistest.Fake
+	Hosts          map[string]*trellistest.Fake
+	Users          map[string]bool
+	Installed      map[string]bool
+	Uploads        int
+	Calls          []string
+	PasswordSudo   bool
 	UnknownHostKey bool
-	AgentUsers     []string // who each agent run ran as
-	// HostKeys are the server's public host keys (default: one ed25519
-	// key).
-	HostKeys []string
-	// LoginAs makes root's logins print who to log in as instead, as cloud
-	// images that keep root out do.
-	LoginAs string
+	AgentUsers     []string
+	HostKeys       []string
+	LoginAs        string
 }
 
-// HostKey is the fake server's default host key.
 const HostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEwZhI0EmGr2wBd8Ad6nh4EbBYfGv8Unl0/bcy4oWJ6Z root@server"
 
 var (
@@ -64,8 +57,24 @@ var (
 	artifactPathRe = regexp.MustCompile(`/home/web/\.cache/trellis/[0-9a-f]+\.tar\.gz`)
 )
 
+func newAgentServer() *agent.Server {
+	paths := state.MustPaths("trellis")
+	reg := engine.NewRegistry(acme.NewProvider(), mariadb.NewProvider())
+	return agent.NewServer(paths, reg,
+		agent.WithMode(modules.UpgradeMode()),
+		agent.WithMode(modules.RebootMode()),
+		agent.WithMode(release.DeployMode()),
+		agent.WithMode(release.RollbackMode()),
+		agent.WithStatusProbe(release.StatusProbe("/srv/www")),
+		agent.WithMode(content.ExportMode()),
+		agent.WithMode(content.ImportMode()),
+		agent.WithMode(content.UndoMode()),
+		agent.WithLocker(func(agent.LockSpec) (func(), error) { return func() {}, nil }),
+	)
+}
+
 func (f *FakeSSH) Run(ctx context.Context, argv []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	if i := slices.Index(argv, "-O"); i >= 0 { // ssh -O exit: close a shared connection
+	if i := slices.Index(argv, "-O"); i >= 0 {
 		f.mu.Lock()
 		f.Calls = append(f.Calls, argv[len(argv)-1]+" -O "+argv[i+1])
 		f.mu.Unlock()
@@ -89,7 +98,6 @@ func (f *FakeSSH) Run(ctx context.Context, argv []string, stdin io.Reader, stdou
 		return errors.New("exit status 255")
 	}
 	root, web := user == "root", user == "web"
-	// Run as web: from root, or through sudo -u.
 	if c, ok := strings.CutPrefix(cmd, "runuser -u web -- "); ok && root {
 		cmd, root, web = c, false, true
 	}
@@ -119,7 +127,7 @@ func (f *FakeSSH) Run(ctx context.Context, argv []string, stdin io.Reader, stdou
 		}
 		_, _ = io.WriteString(stdout, strings.Join(keys, "\n")+"\n")
 		return nil
-	case strings.HasPrefix(cmd, "uname -m; "): // the connect probe
+	case strings.HasPrefix(cmd, "uname -m; "):
 		access := "root"
 		if !root {
 			access = "nopasswd"
@@ -138,8 +146,8 @@ func (f *FakeSSH) Run(ctx context.Context, argv []string, stdin io.Reader, stdou
 			osName = engine.OSRelease(b)
 		}
 		if b, err := h.ReadFile("/proc/meminfo"); err == nil {
-			if f := strings.Fields(string(b)); len(f) > 1 && f[0] == "MemTotal:" {
-				memory = f[1]
+			if fl := strings.Fields(string(b)); len(fl) > 1 && fl[0] == "MemTotal:" {
+				memory = fl[1]
 			}
 		}
 		_, _ = io.WriteString(stdout, "x86_64\n"+access+"\n"+osName+"\n"+memory+"\n")
@@ -197,12 +205,11 @@ func (f *FakeSSH) Run(ctx context.Context, argv []string, stdin io.Reader, stdou
 		f.mu.Lock()
 		f.AgentUsers = append(f.AgentUsers, map[bool]string{true: "web", false: "root"}[web])
 		f.mu.Unlock()
-		return agent.Serve(ctx, h, nil, stdin, stdout)
+		return newAgentServer().Serve(ctx, h, stdin, stdout)
 	}
 	return errors.New("unexpected command " + cmd)
 }
 
-// Binary is a stand-in agent binary (the agent runs in-process).
 func Binary(t testing.TB) remote.Binary {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "trellis-agent-linux-amd64")

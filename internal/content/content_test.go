@@ -13,11 +13,11 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/roots/trellis-cli/v2/internal/host"
-	"github.com/roots/trellis-cli/v2/internal/host/hosttest"
-	"github.com/roots/trellis-cli/v2/internal/manifest"
-	"github.com/roots/trellis-cli/v2/internal/release"
+	"github.com/roots/trellis-cli/v2/internal/apps/release"
+	"github.com/roots/trellis-cli/v2/internal/core/host"
+	"github.com/roots/trellis-cli/v2/internal/providers/mariadb"
 	"github.com/roots/trellis-cli/v2/internal/rewrite"
+	"github.com/roots/trellis-cli/v2/internal/trellistest"
 )
 
 func TestRules(t *testing.T) {
@@ -87,9 +87,9 @@ func importing(commands ...release.Command) ImportRequest {
 
 // newHost is a server whose site has wp_posts ("ours") and wp_gone, and
 // whose production database has wp_posts and wp_new.
-func newHost() *hosttest.Fake {
-	h := hosttest.New()
-	h.Files["/srv/www/example.com/current"] = &hosttest.File{}
+func newHost() *trellistest.Fake {
+	h := trellistest.New()
+	h.Files["/srv/www/example.com/current"] = &trellistest.File{}
 	h.SetTables(live, map[string]string{"wp_posts": "INSERT INTO `wp_posts` VALUES ('ours');", "wp_gone": ""})
 	h.SetTables("site_prod", map[string]string{
 		"wp_posts": "INSERT INTO `wp_posts` VALUES ('https://example.com/a');",
@@ -98,7 +98,7 @@ func newHost() *hosttest.Fake {
 	return h
 }
 
-func export(t *testing.T, h *hosttest.Fake, plain bool) []byte {
+func export(t *testing.T, h *trellistest.Fake, plain bool) []byte {
 	t.Helper()
 	var out bytes.Buffer
 	if _, err := Export(context.Background(), h, ExportRequest{Database: "site_prod", Origin: origin, Plain: plain}, &out); err != nil {
@@ -111,7 +111,7 @@ func quiet(string, string) {}
 
 // unchanged checks that the site's database is as newHost made it, and
 // nothing of an import is left.
-func unchanged(t *testing.T, h *hosttest.Fake) {
+func unchanged(t *testing.T, h *trellistest.Fake) {
 	t.Helper()
 	if diff := cmp.Diff(newHost().Tables[live], h.Tables[live]); diff != "" {
 		t.Errorf("the live database changed: %s", diff)
@@ -160,7 +160,7 @@ func TestExport(t *testing.T) {
 	}
 	// An external database's password stays out of the command line.
 	h = newHost()
-	_, err = Export(context.Background(), h, ExportRequest{Database: "site_prod", Origin: origin, Server: &manifest.DBServer{Host: "db.example.net", User: "site", Password: "hunter2", TLS: true}}, &out)
+	_, err = Export(context.Background(), h, ExportRequest{Database: "site_prod", Origin: origin, Server: &mariadb.Server{Host: "db.example.net", User: "site", Password: "hunter2", TLS: true}}, &out)
 	if dump := h.Commands("mariadb-dump"); err != nil || len(dump) != 1 || strings.Contains(dump[0], "hunter2") || !strings.Contains(dump[0], "--host=db.example.net --port=3306 --user=site --ssl") {
 		t.Errorf("%v: ran %q", err, dump)
 	}
@@ -236,7 +236,7 @@ func TestImportIsConfined(t *testing.T) {
 
 // sqlWatcher records the SQL a host runs.
 type sqlWatcher struct {
-	*hosttest.Fake
+	*trellistest.Fake
 	sql *[]string
 }
 
@@ -305,10 +305,10 @@ func TestImportCommands(t *testing.T) {
 // An import that fails anywhere leaves the site as it was.
 func TestImportFails(t *testing.T) {
 	good := export(t, newHost(), true)
-	views := func(h *hosttest.Fake) { h.Tables[live]["v"] = "VIEW" }
+	views := func(h *trellistest.Fake) { h.Tables[live]["v"] = "VIEW" }
 	for _, c := range []struct {
 		name  string
-		setup func(*hosttest.Fake)
+		setup func(*trellistest.Fake)
 		dump  []byte
 		want  string
 	}{
@@ -322,9 +322,9 @@ func TestImportFails(t *testing.T) {
 		{"a newer trellis's", nil, []byte(headerPrefix + `{"format":2}` + "\n"), "use a newer trellis"},
 		{"another type of site", nil, []byte(headerPrefix + `{"format":1,"type":"static","domain":"a.com"}` + "\n"), "a static site's"},
 		{"a view in the dump", nil, []byte("CREATE TABLE `v` ();\nVIEW"), "the dump has triggers or views (v)"},
-		{"swap fails", func(h *hosttest.Fake) { h.RenameFails = "ERROR 1205 (HY000): Lock wait timeout exceeded" }, good, "was busy for 10 seconds"},
-		{"not enough disk", func(h *hosttest.Fake) { h.Outputs = map[string]string{"df ": " Avail\n1000\n"} }, good, "not enough disk"},
-		{"not applied yet", func(h *hosttest.Fake) { delete(h.Databases, live); delete(h.Tables, live) }, good, "apply development first"},
+		{"swap fails", func(h *trellistest.Fake) { h.RenameFails = "ERROR 1205 (HY000): Lock wait timeout exceeded" }, good, "was busy for 10 seconds"},
+		{"not enough disk", func(h *trellistest.Fake) { h.Outputs = map[string]string{"df ": " Avail\n1000\n"} }, good, "not enough disk"},
+		{"not applied yet", func(h *trellistest.Fake) { delete(h.Databases, live); delete(h.Tables, live) }, good, "apply development first"},
 		{"a view in the site", views, good, "the database " + live + " has triggers or views (v)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

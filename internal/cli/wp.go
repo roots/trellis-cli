@@ -8,7 +8,6 @@ import (
 
 	"github.com/roots/trellis-cli/v2/internal/app"
 	"github.com/roots/trellis-cli/v2/internal/config"
-	"github.com/roots/trellis-cli/v2/internal/release"
 )
 
 // wordpressSites are the sites wp works on.
@@ -49,7 +48,7 @@ is WP-CLI's. Put -- first for a command that starts with a flag.`,
 			}
 			t := ep.Target
 			t.RunAs = "web"
-			dir := path.Join(release.Root, s.Name, "current")
+			dir := path.Join("/srv/www", s.Name, "current")
 			return passExit(ep.SSH.Interactive(cmd.Context(), t, dir, append([]string{"wp"}, rest...), tty(f), f.IO.In, f.IO.Out, f.IO.ErrOut))
 		},
 	}

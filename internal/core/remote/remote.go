@@ -350,6 +350,60 @@ func (s *SSH) Stream(ctx context.Context, t Target, b Binary, req agent.Request,
 	return runErr
 }
 
+// HostKeyChecking returns the SSH StrictHostKeyChecking option for CI vs
+// interactive sessions.
+func HostKeyChecking(ci bool) string {
+	if ci {
+		return "StrictHostKeyChecking=yes"
+	}
+	return "StrictHostKeyChecking=accept-new"
+}
+
+// CheckSudo verifies t's login user is root or has passwordless sudo.
+func (s *SSH) CheckSudo(ctx context.Context, t Target) error {
+	n, err := s.probe(ctx, t)
+	if err != nil {
+		return err
+	}
+	if n.access == "password" {
+		return fmt.Errorf("%s: sudo needs a password; connect as root, or as a user with passwordless sudo", t)
+	}
+	return nil
+}
+
+const bootIDScript = `cat /proc/sys/kernel/random/boot_id; timeout 120 systemctl is-system-running --wait 2>/dev/null; true`
+
+// BootID reads the current boot ID and waits up to 2 minutes for systemd to
+// finish booting.
+func (s *SSH) BootID(ctx context.Context, t Target) (id, sysState string, err error) {
+	out, err := s.OwnConnection().output(ctx, t, bootIDScript)
+	if err != nil {
+		return "", "", err
+	}
+	id, sysState, _ = strings.Cut(out, "\n")
+	return strings.TrimSpace(id), strings.TrimSpace(sysState), nil
+}
+
+const hostKeysScript = `for f in /etc/ssh/ssh_host_ed25519_key.pub /etc/ssh/ssh_host_ecdsa_key.pub /etc/ssh/ssh_host_rsa_key.pub; do [ -r "$f" ] && cat "$f"; done; true`
+
+// HostKeys reads t's SSH host public keys.
+func (s *SSH) HostKeys(ctx context.Context, t Target) ([]string, error) {
+	out, err := s.output(ctx, t, hostKeysScript)
+	if err != nil {
+		return nil, err
+	}
+	var keys []string
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			keys = append(keys, l)
+		}
+	}
+	if len(keys) == 0 {
+		return nil, fmt.Errorf("%s has no host keys in /etc/ssh", t)
+	}
+	return keys, nil
+}
+
 // CloseShared closes any shared ControlMaster connection to t.
 func (s *SSH) CloseShared(ctx context.Context, t Target) {
 	if s.Own {
@@ -361,6 +415,12 @@ func (s *SSH) CloseShared(ctx context.Context, t Target) {
 	}
 	_ = s.Exec.Run(ctx, append(argv, t.User+"@"+t.Host), nil, io.Discard, io.Discard)
 }
+
+// SudoPrefix returns the command prefix to run as root or t.RunAs.
+func SudoPrefix(t Target) string { return sudoPrefix(t) }
+
+// ShellQuote quotes s for POSIX /bin/sh.
+func ShellQuote(s string) string { return shellQuote(s) }
 
 func sudoPrefix(t Target) string {
 	switch {

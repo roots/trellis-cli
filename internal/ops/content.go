@@ -10,12 +10,12 @@ import (
 	"time"
 
 	"github.com/roots/trellis-cli/v2/internal/app"
+	"github.com/roots/trellis-cli/v2/internal/apps/release"
 	"github.com/roots/trellis-cli/v2/internal/config"
 	"github.com/roots/trellis-cli/v2/internal/content"
+	"github.com/roots/trellis-cli/v2/internal/core/engine"
 	"github.com/roots/trellis-cli/v2/internal/deploy"
-	"github.com/roots/trellis-cli/v2/internal/engine"
-	"github.com/roots/trellis-cli/v2/internal/manifest"
-	"github.com/roots/trellis-cli/v2/internal/release"
+	"github.com/roots/trellis-cli/v2/internal/providers/mariadb"
 	"github.com/roots/trellis-cli/v2/internal/remote"
 	"github.com/roots/trellis-cli/v2/internal/stack"
 	"github.com/roots/trellis-cli/v2/internal/stacks"
@@ -332,7 +332,7 @@ func multisite(s config.Site) string {
 // dbServer is how to log in to site s's database: nil on the server
 // itself, as root. An external one's needs its admin to import (to create
 // the copy's database), and otherwise the site's own user will do.
-func dbServer(f *app.Factory, e *config.Environment, s config.Site, admin bool) (*manifest.DBServer, error) {
+func dbServer(f *app.Factory, e *config.Environment, s config.Site, admin bool) (*mariadb.Server, error) {
 	db := e.Database
 	if db == nil {
 		return nil, nil
@@ -342,9 +342,13 @@ func dbServer(f *app.Factory, e *config.Environment, s config.Site, admin bool) 
 		if err != nil {
 			return nil, err
 		}
-		for _, r := range c.Manifest.Resources {
-			if r.Database != nil && r.Database.Name == s.DBName() {
-				return r.Database.Server, nil
+		for i := range c.Manifest.Resources {
+			r := &c.Manifest.Resources[i]
+			if r.Kind == mariadb.KindDatabase {
+				var spec mariadb.DatabaseSpec
+				if r.DecodeSpec(&spec) == nil && spec.Name == s.DBName() {
+					return spec.Server, nil
+				}
 			}
 		}
 		return nil, fmt.Errorf("%s has no database %s", e.Name, s.DBName())
@@ -365,7 +369,7 @@ func dbServer(f *app.Factory, e *config.Environment, s config.Site, admin bool) 
 	if !ok {
 		return nil, app.Errorf("%s has no sites.%s.db_password", file.Path, s.Name).WithHint("run `trellis secrets init %s`", e.Name)
 	}
-	return &manifest.DBServer{Host: db.Host, Port: db.Port, User: s.DBUser(), Password: password, TLS: db.UsesTLS()}, nil
+	return &mariadb.Server{Host: db.Host, Port: db.Port, User: s.DBUser(), Password: password, TLS: db.UsesTLS()}, nil
 }
 
 // counter counts what's written.

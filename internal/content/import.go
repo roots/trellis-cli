@@ -13,18 +13,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/roots/trellis-cli/v2/internal/host"
-	"github.com/roots/trellis-cli/v2/internal/manifest"
-	"github.com/roots/trellis-cli/v2/internal/mariadb"
-	"github.com/roots/trellis-cli/v2/internal/release"
+	"github.com/roots/trellis-cli/v2/internal/apps/release"
+	"github.com/roots/trellis-cli/v2/internal/core/host"
+	"github.com/roots/trellis-cli/v2/internal/providers/mariadb"
 	"github.com/roots/trellis-cli/v2/internal/rewrite"
 )
 
 // ImportRequest is a database to import, which follows as a stream.
 type ImportRequest struct {
-	Database string             `json:"database"`
-	Server   *manifest.DBServer `json:"server,omitempty"`
-	To       Place              `json:"to"`
+	Database string          `json:"database"`
+	Server   *mariadb.Server `json:"server,omitempty"`
+	To       Place           `json:"to"`
 	// Domain is the domain a dump from elsewhere has its URLs on.
 	Domain string `json:"domain,omitempty"`
 	// Uses is shell that prints which database the site's code uses, to
@@ -97,12 +96,12 @@ func Import(ctx context.Context, h host.Host, r ImportRequest, in io.Reader, log
 		defer cancel()
 		_, _ = h.Run(ctx, mariadb.Cmd(r.Server, clean))
 	}()
-	_, err = h.Run(ctx, mariadb.Cmd(r.Server, clean+mariadb.CreateDatabase(incoming)+
+	_, err = h.Run(ctx, mariadb.Cmd(r.Server, clean+mariadb.CreateDatabase(incoming, "", "")+
 		"CREATE USER "+account+" IDENTIFIED BY "+mariadb.String(password)+";\n"+grant))
 	if err != nil {
 		return nil, err
 	}
-	login := &manifest.DBServer{User: importUser, Password: password}
+	login := &mariadb.Server{User: importUser, Password: password}
 	if r.Server != nil {
 		s := *r.Server
 		s.User, s.Password = importUser, password
@@ -163,7 +162,7 @@ func Import(ctx context.Context, h host.Host, r ImportRequest, in io.Reader, log
 	sql := drop(prev)
 	var moves []string
 	if len(live.tables) > 0 {
-		sql += mariadb.CreateDatabase(prev)
+		sql += mariadb.CreateDatabase(prev, "", "")
 		moves = renames(live.tables, r.Database, prev)
 	}
 	moves = append(moves, renames(next.tables, incoming, r.Database)...)
@@ -176,7 +175,7 @@ func Import(ctx context.Context, h host.Host, r ImportRequest, in io.Reader, log
 }
 
 // load reads the dump into the incoming database.
-func load(ctx context.Context, h host.Host, r ImportRequest, login *manifest.DBServer, incoming string, in io.Reader, res *Imported) error {
+func load(ctx context.Context, h host.Host, r ImportRequest, login *mariadb.Server, incoming string, in io.Reader, res *Imported) error {
 	br := bufio.NewReaderSize(in, 64<<10)
 	magic, err := br.Peek(4)
 	if err != nil && len(magic) == 0 {
@@ -195,7 +194,7 @@ func load(ctx context.Context, h host.Host, r ImportRequest, login *manifest.DBS
 	return read(br)
 }
 
-func loadSQL(ctx context.Context, h host.Host, r ImportRequest, login *manifest.DBServer, incoming string, in io.Reader, res *Imported) error {
+func loadSQL(ctx context.Context, h host.Host, r ImportRequest, login *mariadb.Server, incoming string, in io.Reader, res *Imported) error {
 	sql := bufio.NewReaderSize(in, 64<<10)
 	var rules rewrite.Rules
 	if p, _ := sql.Peek(len(headerPrefix)); string(p) == headerPrefix {
@@ -257,7 +256,7 @@ func loadSQL(ctx context.Context, h host.Host, r ImportRequest, login *manifest.
 }
 
 // logIn is mariadb.Login, also for a user on the local server.
-func logIn(s *manifest.DBServer) (args, env []string) {
+func logIn(s *mariadb.Server) (args, env []string) {
 	if s.Host != "" {
 		return mariadb.Login(s)
 	}
@@ -305,7 +304,7 @@ func (t *tail) Read(p []byte) (int, error) {
 
 // room checks there's disk for another copy of a database this big: a full
 // disk stops the sites too.
-func room(ctx context.Context, h host.Host, server *manifest.DBServer, size int64) error {
+func room(ctx context.Context, h host.Host, server *mariadb.Server, size int64) error {
 	if server != nil || size == 0 {
 		return nil
 	}
@@ -326,7 +325,9 @@ func room(ctx context.Context, h host.Host, server *manifest.DBServer, size int6
 
 func gib(n int64) string { return fmt.Sprintf("%.1f GB", float64(n)/(1<<30)) }
 
-func current(site string) string { return path.Join(release.Root, site, "current") }
+const siteRoot = "/srv/www"
+
+func current(site string) string { return path.Join(siteRoot, site, "current") }
 
 // runnable are the commands that can run: none without the site's code, an
 // error if one is the site's own.

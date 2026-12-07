@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/roots/trellis-cli/v2/internal/app"
-	"github.com/roots/trellis-cli/v2/internal/manifest"
+	"github.com/roots/trellis-cli/v2/internal/providers/acme"
 )
 
 // certFailure explains a Let's Encrypt certificate that couldn't be issued
@@ -16,21 +16,30 @@ import (
 // usual state, before DNS is switched to it. Other errors pass through.
 func certFailure(ctx context.Context, f *app.Factory, t *Target, err error) error {
 	msg := err.Error()
-	i := strings.Index(msg, "cert:")
+	i := strings.Index(msg, "acme/cert:")
+	prefixLen := len("acme/cert:")
+	if i < 0 {
+		i = strings.Index(msg, "cert:")
+		prefixLen = len("cert:")
+	}
 	if i < 0 || f.Net == nil {
 		return err
 	}
-	name, _, ok := strings.Cut(msg[i+len("cert:"):], ":")
+	name, _, ok := strings.Cut(msg[i+prefixLen:], ":")
 	if !ok {
 		return err
 	}
-	var cert *manifest.Cert
-	for _, r := range t.Compiled.Manifest.Resources {
-		if r.Kind == manifest.KindCert && r.Name == name {
-			cert = r.Cert
+	var cert *acme.CertSpec
+	for i := range t.Compiled.Manifest.Resources {
+		r := &t.Compiled.Manifest.Resources[i]
+		if r.Kind == acme.KindCert && r.Name == name {
+			var s acme.CertSpec
+			if r.DecodeSpec(&s) == nil {
+				cert = &s
+			}
 		}
 	}
-	if cert == nil || cert.Provider != manifest.CertLetsEncrypt {
+	if cert == nil || cert.Provider != acme.ProviderLetsEncrypt {
 		return err
 	}
 	host := t.server.Target.Host

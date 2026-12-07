@@ -6,9 +6,9 @@ import (
 	"io/fs"
 	"strings"
 
+	"github.com/roots/trellis-cli/v2/internal/apps/release"
 	"github.com/roots/trellis-cli/v2/internal/config"
-	m "github.com/roots/trellis-cli/v2/internal/manifest"
-	"github.com/roots/trellis-cli/v2/internal/release"
+	m "github.com/roots/trellis-cli/v2/internal/core/manifest"
 	"github.com/roots/trellis-cli/v2/internal/secrets"
 	"github.com/roots/trellis-cli/v2/internal/stack"
 	"github.com/roots/trellis-cli/v2/internal/stack/php"
@@ -58,29 +58,38 @@ func (Stack) Site(b stack.Builder, s config.Site) {
 	if siteMax, ok := s.PHP.INI["post_max_size"]; ok {
 		postMax = siteMax
 	}
-	conf := b.Render("nginx/site.conf", map[string]any{
-		"Site":              s,
-		"HTTPS":             ssl,
-		"SelfSigned":        s.HTTPS.Mode == config.HTTPSSelfSigned,
-		"Scheme":            stack.Scheme(s),
-		"CertPath":          certPath,
-		"KeyPath":           keyPath,
-		"FastCGICache":      s.Cache,
-		"Subdomains":        s.Multisite.Enabled && s.Multisite.Mode == "subdomains",
-		"Development":       env.Name == config.DevelopmentEnv,
-		"ClientMaxBodySize": strings.ToLower(postMax),
-	})
+	nginxData := func(part string) map[string]any {
+		return map[string]any{
+			"Site":              s,
+			"HTTPS":             ssl,
+			"SelfSigned":        s.HTTPS.Mode == config.HTTPSSelfSigned,
+			"Scheme":            stack.Scheme(s),
+			"CertPath":          certPath,
+			"KeyPath":           keyPath,
+			"FastCGICache":      s.Cache,
+			"Subdomains":        s.Multisite.Enabled && s.Multisite.Mode == "subdomains",
+			"Development":       env.Name == config.DevelopmentEnv,
+			"ClientMaxBodySize": strings.ToLower(postMax),
+			"Part":              part,
+		}
+	}
 	// Only web reads .env (PHP-FPM, WP-Cron, deploys); not nginx. Deploys
 	// link it from shared/ into each release.
 	envFile := m.NewFile(root+"/shared/.env", dotenv(b, s), 0o600, "web", "www-data").AsSensitive()
 	if env.Name == config.DevelopmentEnv {
-		// Development serves the site from your files, mounted at current/
-		// (trellis up), so .env goes there (Bedrock's .gitignore ignores
-		// it). The mount (virtiofs) shows every file as root's and keeps no
-		// other owner, but doesn't enforce ownership in the VM: web reads it.
 		envFile = m.NewFile(root+"/current/.env", dotenv(b, s), 0o600, "root", "root").AsSensitive()
 	}
-	b.Add(m.NewRootFile("/etc/nginx/sites/"+s.Name+".conf", conf, 0o644, stack.NginxReload), envFile)
+	if s.HTTPS.Mode == config.HTTPSLetsEncrypt {
+		// Single-pass acme/cert: port 80 (ACME webroot) is active in services,
+		// while port 443 lives in sites-available and is enabled by acme/cert in post.
+		b.Add(
+			m.NewRootFile("/etc/nginx/sites/"+s.Name+".http.conf", b.Render("nginx/site.conf", nginxData("http")), 0o644, stack.NginxReload),
+			m.NewRootFile("/etc/nginx/sites-available/"+s.Name+".https.conf", b.Render("nginx/site.conf", nginxData("https")), 0o644, stack.NginxReload),
+			envFile,
+		)
+	} else {
+		b.Add(m.NewRootFile("/etc/nginx/sites/"+s.Name+".conf", b.Render("nginx/site.conf", nginxData("")), 0o644, stack.NginxReload), envFile)
+	}
 	php.Pool(b, s)
 
 	// WP-Cron via a systemd timer instead of cron or page loads.
@@ -89,7 +98,7 @@ func (Stack) Site(b stack.Builder, s config.Site) {
 	b.Add(
 		m.NewRootFile("/etc/systemd/system/"+unit+".service", b.Render("systemd/wp-cron.service", data), 0o644, stack.DaemonReload),
 		m.NewRootFile("/etc/systemd/system/"+unit+".timer", b.Render("systemd/wp-cron.timer", data), 0o644, stack.DaemonReload, m.RestartUnit(unit+".timer")),
-		m.NewService(unit+".timer", stack.Enabled, true),
+		m.NewUnit(unit+".timer", stack.Enabled, true),
 	)
 }
 

@@ -128,6 +128,14 @@ func (b *Builder) Repo(r AptRepo) {
 // Origins returns the APT origins registered through Repo.
 func (b *Builder) Origins() []string { return slices.Clone(b.origins) }
 
+// PinnedPackages returns sorted package names pinned in the lockfile.
+func (b *Builder) PinnedPackages() []string {
+	if len(b.pinned) == 0 {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(b.pinned))
+}
+
 // Sysuser appends lines to /etc/sysusers.d/<ns>.conf.
 func (b *Builder) Sysuser(lines ...string) { b.sysusers = append(b.sysusers, lines...) }
 

@@ -8,9 +8,11 @@ import (
 	"strings"
 
 	"github.com/roots/trellis-cli/v2/internal/app"
-	"github.com/roots/trellis-cli/v2/internal/engine"
-	"github.com/roots/trellis-cli/v2/internal/manifest"
+	"github.com/roots/trellis-cli/v2/internal/core/engine"
+	"github.com/roots/trellis-cli/v2/internal/core/manifest"
 	"github.com/roots/trellis-cli/v2/internal/ops"
+	"github.com/roots/trellis-cli/v2/internal/providers/acme"
+	"github.com/roots/trellis-cli/v2/internal/providers/mariadb"
 	"github.com/roots/trellis-cli/v2/internal/ui"
 )
 
@@ -42,8 +44,8 @@ func planView(p *engine.Plan) map[string][]planItem {
 	}
 	for _, a := range p.Actions {
 		// The engine starts these in this run rather than restarting them.
-		if a.Resource.Kind == manifest.KindService && (a.Op == engine.OpCreate || slices.Contains(a.Reasons, "start")) {
-			installed[unitName(a.Resource.Service.Unit)] = true
+		if a.Resource.Kind == manifest.KindUnit && (a.Op == engine.OpCreate || slices.Contains(a.Reasons, "start")) {
+			installed[unitName(a.Resource.Unit.Unit)] = true
 		}
 	}
 	restarts := map[string]manifest.UnitAction{}
@@ -60,19 +62,25 @@ func planView(p *engine.Plan) map[string][]planItem {
 			groups["Files"] = append(groups["Files"], planItem{op: op, area: area, name: name, note: note})
 		case manifest.KindDownload:
 			area, name := fileArea(r.Download.Path)
-			if r.Download.SHA256 == "" && len(r.Download.Fingerprints) == 0 && len(r.Download.Arch) == 0 {
+			if r.Download.SHA256 == "" && len(r.Download.Arch) == 0 {
 				note = strings.TrimPrefix(note+", not pinned", ", ")
 			}
 			groups["Files"] = append(groups["Files"], planItem{op: op, area: area, name: name, note: note})
-		case manifest.KindService:
-			groups["Services"] = append(groups["Services"], planItem{op: op, name: unitName(r.Service.Unit), note: note})
-		case manifest.KindDatabase:
+		case manifest.KindUnit:
+			groups["Services"] = append(groups["Services"], planItem{op: op, name: unitName(r.Unit.Unit), note: note})
+		case mariadb.KindDatabase:
 			groups["Databases"] = append(groups["Databases"], planItem{op: op, name: r.Name, note: note})
-		case manifest.KindDatabaseUser:
+		case mariadb.KindUser:
 			user, _, _ := strings.Cut(r.Name, "@")
 			groups["Databases"] = append(groups["Databases"], planItem{op: op, name: "user " + user, note: note})
-		case manifest.KindCert:
-			groups["HTTPS"] = append(groups["HTTPS"], planItem{op: op, name: strings.Join(r.Cert.Domains, ", "), note: strings.TrimPrefix(note+", "+string(r.Cert.Provider), ", ")})
+		case acme.KindCert:
+			var cs acme.CertSpec
+			_ = r.DecodeSpec(&cs)
+			name := r.Name
+			if len(cs.Domains) > 0 {
+				name = strings.Join(cs.Domains, ", ")
+			}
+			groups["HTTPS"] = append(groups["HTTPS"], planItem{op: op, name: name, note: strings.TrimPrefix(note+", "+cs.Provider, ", ")})
 		case manifest.KindExec:
 			groups["Commands"] = append(groups["Commands"], planItem{op: "▸", name: r.Name, note: note})
 		}

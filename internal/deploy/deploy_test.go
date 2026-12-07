@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/roots/trellis-cli/v2/internal/apps/release"
 	"github.com/roots/trellis-cli/v2/internal/config"
 	"github.com/roots/trellis-cli/v2/internal/deploy"
-	"github.com/roots/trellis-cli/v2/internal/release"
 	"github.com/roots/trellis-cli/v2/internal/stack/wordpress"
 )
 

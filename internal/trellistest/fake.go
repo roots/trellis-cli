@@ -1,9 +1,7 @@
-// Package hosttest provides Fake, an in-memory host.Host that simulates the
-// slice of Ubuntu the engine drives (files, dpkg/apt, systemctl, MariaDB,
-// certbot). It lets the whole observe → plan → apply loop run in unit
-// tests, including convergence ("a second plan is empty"), rollback and
-// pruning, without a VM.
-package hosttest
+// Package trellistest provides a rich in-memory core/host.Host fake for
+// Layer 3 Trellis tests (simulating Ubuntu, dpkg/apt, systemd, MariaDB,
+// zstd/gzip, certbot, and symlinks).
+package trellistest
 
 import (
 	"archive/tar"
@@ -11,7 +9,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -24,9 +21,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/roots/trellis-cli/v2/internal/host"
-	"github.com/roots/trellis-cli/v2/internal/manifest"
-	"github.com/roots/trellis-cli/v2/internal/state"
+	"github.com/roots/trellis-cli/v2/internal/core/host"
+	"github.com/roots/trellis-cli/v2/internal/core/manifest"
+	"github.com/roots/trellis-cli/v2/internal/core/state"
 )
 
 type File struct {
@@ -44,45 +41,26 @@ type Unit struct {
 type Fake struct {
 	mu sync.Mutex
 
-	Files     map[string]*File
-	Packages  map[string]string // installed name → version
-	Units     map[string]*Unit
-	Databases map[string]bool
-	DBUsers   map[string]string // "user@host" → password
-	// Envs records the environment commands ran with (keyed like Log).
-	Envs map[string][]string
-	// URLs served by Fetch.
-	URLs map[string][]byte
-	// Fail makes commands whose argv (joined by spaces) has this prefix
-	// fail with the given message.
-	Fail map[string]string
-	// DBDown makes all mariadb commands fail (server not installed yet).
-	DBDown bool
-	// PackageFiles are files a package creates when installed (like
-	// nginx's conf.d/default.conf), to simulate package side effects.
+	Files        map[string]*File
+	Packages     map[string]string
+	Units        map[string]*Unit
+	Databases    map[string]bool
+	DBUsers      map[string]string
+	Envs         map[string][]string
+	URLs         map[string][]byte
+	Fail         map[string]string
+	DBDown       bool
 	PackageFiles map[string][]string
-	// PackageUnits are units a package's postinst enables and starts,
-	// with whatever config exists at that moment.
 	PackageUnits map[string]string
-	// Upgradable are installed packages apt would upgrade along with any
-	// install (a newer dependency).
-	Upgradable []string
-	// Held are Upgradable packages unattended-upgrade won't upgrade.
-	Held []string
-
-	// Tables are databases' tables, and their SQL (see SetTables).
-	Tables map[string]map[string]string
-	// RenameFails is RENAME TABLE's error; DumpFails and DumpCut break
-	// mariadb-dump: with an error, or without one.
-	RenameFails        string
-	DumpFails, DumpCut bool
-	// Outputs are canned stdout for commands with these prefixes.
-	Outputs map[string]string
-
-	// Log is every command run, joined by spaces.
-	Log []string
-	// Reboots counts reboots.
-	Reboots int
+	Upgradable   []string
+	Held         []string
+	Tables       map[string]map[string]string
+	RenameFails  string
+	DumpFails    bool
+	DumpCut      bool
+	Outputs      map[string]string
+	Log          []string
+	Reboots      int
 }
 
 func New() *Fake {
@@ -96,12 +74,7 @@ func New() *Fake {
 		Units:     map[string]*Unit{},
 		Databases: map[string]bool{"information_schema": true, "mysql": true},
 		DBUsers:   map[string]string{"root@localhost": ""},
-		// The real signing keys, so downloads are verified for real.
-		URLs: map[string][]byte{
-			"https://packages.sury.org/php/apt.gpg":               suryKey,
-			"https://nginx.org/keys/nginx_signing.key":            nginxKey,
-			"https://mariadb.org/mariadb_release_signing_key.asc": mariadbKey,
-		},
+		URLs:      map[string][]byte{},
 		PackageFiles: map[string][]string{
 			"nginx":      {"/etc/nginx/conf.d/default.conf"},
 			"php8.4-fpm": {"/etc/php/8.4/fpm/pool.d/www.conf"},
@@ -114,31 +87,27 @@ func New() *Fake {
 			"fail2ban":       "fail2ban.service",
 			"redis-server":   "redis-server.service",
 		},
-
 		Fail:   map[string]string{},
 		Tables: map[string]map[string]string{},
 	}
 }
 
-//go:embed testdata/sury-php.gpg
-var suryKey []byte
-
-//go:embed testdata/nginx.asc
-var nginxKey []byte
-
-//go:embed testdata/mariadb.asc
-var mariadbKey []byte
-
 var _ host.Host = (*Fake)(nil)
 
-func (f *Fake) Stat(path string, hash bool) (state.FileInfo, error) {
+func (f *Fake) Stat(p string, hash bool) (state.FileInfo, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	file, ok := f.Files[path]
+	file, ok := f.Files[p]
 	if !ok {
 		return state.FileInfo{}, nil
 	}
-	fi := state.FileInfo{Exists: true, IsDir: file.Mode.IsDir(), Mode: file.Mode, Owner: file.Owner, Group: file.Group}
+	fi := state.FileInfo{
+		Exists: true,
+		IsDir:  file.Mode.IsDir(),
+		Mode:   manifest.ModeFromFS(file.Mode),
+		Owner:  file.Owner,
+		Group:  file.Group,
+	}
 	if hash {
 		sum := sha256.Sum256(file.Data)
 		fi.SHA256 = hex.EncodeToString(sum[:])
@@ -146,22 +115,22 @@ func (f *Fake) Stat(path string, hash bool) (state.FileInfo, error) {
 	return fi, nil
 }
 
-func (f *Fake) ReadFile(path string) ([]byte, error) {
+func (f *Fake) ReadFile(p string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	file, ok := f.Files[path]
+	file, ok := f.Files[p]
 	if !ok {
-		return nil, &fs.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}
+		return nil, &fs.PathError{Op: "open", Path: p, Err: fs.ErrNotExist}
 	}
 	return slices.Clone(file.Data), nil
 }
 
-func (f *Fake) WriteFile(path string, data []byte, mode fs.FileMode, owner, group string, validate func(string) error) error {
-	if !strings.HasPrefix(path, state.Dir+"/") && strings.Contains(string(data), manifest.RedactedPrefix) {
-		return fmt.Errorf("write %s: content is a redacted secret", path)
+func (f *Fake) WriteFile(p string, data []byte, mode fs.FileMode, owner, group string, validate func(string) error) error {
+	if !strings.HasPrefix(p, "/var/lib/trellis/") && strings.Contains(string(data), manifest.RedactedPrefix) {
+		return fmt.Errorf("write %s: content is a redacted secret", p)
 	}
 	if validate != nil {
-		staged := path + ".trellis-staged"
+		staged := p + ".trellis-staged"
 		f.put(staged, data, mode, owner, group)
 		err := validate(staged)
 		f.mu.Lock()
@@ -171,20 +140,20 @@ func (f *Fake) WriteFile(path string, data []byte, mode fs.FileMode, owner, grou
 			return err
 		}
 	}
-	f.put(path, data, mode, owner, group)
+	f.put(p, data, mode, owner, group)
 	return nil
 }
 
-func (f *Fake) put(path string, data []byte, mode fs.FileMode, owner, group string) {
+func (f *Fake) put(p string, data []byte, mode fs.FileMode, owner, group string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.Files[path] = &File{Data: slices.Clone(data), Mode: mode, Owner: owner, Group: group}
+	f.Files[p] = &File{Data: slices.Clone(data), Mode: mode, Owner: owner, Group: group}
 }
 
-func (f *Fake) Remove(path string) error {
+func (f *Fake) Remove(p string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	delete(f.Files, path)
+	delete(f.Files, p)
 	return nil
 }
 
@@ -201,8 +170,6 @@ func (f *Fake) Fetch(_ context.Context, url string) ([]byte, error) {
 	return []byte("content of " + url), nil
 }
 
-// tarGz is a release archive as projects publish them: one binary, named
-// for the archive (mailpit-linux-arm64.tar.gz holds mailpit).
 func tarGz(url string) []byte {
 	name, _, _ := strings.Cut(path.Base(url), "-")
 	body := []byte("binary from " + url)
@@ -216,7 +183,6 @@ func tarGz(url string) []byte {
 	return buf.Bytes()
 }
 
-// Commands returns logged commands with the given prefix.
 func (f *Fake) Commands(prefix string) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -229,7 +195,6 @@ func (f *Fake) Commands(prefix string) []string {
 	return out
 }
 
-// ResetLog clears the command log.
 func (f *Fake) ResetLog() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -238,10 +203,9 @@ func (f *Fake) ResetLog() {
 
 func (f *Fake) Run(ctx context.Context, c host.Cmd) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err // as a process that isn't started
+		return nil, err
 	}
 	if c.In != nil {
-		// Read before locking: it may come from another command.
 		b, err := io.ReadAll(c.In)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", strings.Join(c.Argv, " "), err)
@@ -267,8 +231,6 @@ func (f *Fake) run(c host.Cmd) ([]byte, error) {
 		}
 		f.Envs[line] = c.Env
 	}
-	// Redacted secrets come from stored history; using one as a real
-	// value (a password, file content) is always a bug.
 	if strings.Contains(line, manifest.RedactedPrefix) || strings.Contains(string(c.Stdin), manifest.RedactedPrefix) ||
 		strings.Contains(strings.Join(c.Env, " "), manifest.RedactedPrefix) {
 		return nil, fmt.Errorf("%s: command uses a redacted secret", line)
@@ -285,7 +247,7 @@ func (f *Fake) run(c host.Cmd) ([]byte, error) {
 	}
 	argv := c.Argv
 	switch argv[0] {
-	case "unattended-upgrade": // upgrades Upgradable packages, except Held ones
+	case "unattended-upgrade":
 		var left []string
 		for _, name := range f.Upgradable {
 			if _, installed := f.Packages[name]; installed && !slices.Contains(f.Held, name) {
@@ -296,7 +258,7 @@ func (f *Fake) run(c host.Cmd) ([]byte, error) {
 		}
 		f.Upgradable = left
 		return nil, nil
-	case "find": // the engine's fingerprint of apt's and dpkg's state
+	case "find":
 		if slices.Contains(argv, "/var/lib/dpkg") {
 			return f.aptState(), nil
 		}
@@ -307,12 +269,17 @@ func (f *Fake) run(c host.Cmd) ([]byte, error) {
 		return f.apt(argv)
 	case "systemctl":
 		return f.systemctl(argv)
-	case "systemd-run": // a reboot, scheduled: the fake boots again at once
+	case "systemd-run":
 		if argv[len(argv)-1] != "reboot" {
 			return nil, fmt.Errorf("unexpected systemd-run %v", argv)
 		}
 		f.Reboots++
 		f.Files["/proc/sys/kernel/random/boot_id"] = &File{Data: fmt.Appendf(nil, "8b1c7e1f-5d47-4f0a-9a43-0d3b3e1f2a%02d\n", f.Reboots+1), Mode: 0o444, Owner: "root", Group: "root"}
+		return nil, nil
+	case "ln":
+		if len(argv) >= 4 {
+			f.Files[argv[len(argv)-1]] = &File{Data: []byte("symlink:" + argv[len(argv)-2]), Mode: 0o644, Owner: "root", Group: "root"}
+		}
 		return nil, nil
 	case "mariadb":
 		local := !slices.ContainsFunc(argv, func(a string) bool { return strings.HasPrefix(a, "--host=") })
@@ -343,12 +310,9 @@ func (f *Fake) run(c host.Cmd) ([]byte, error) {
 	case "certbot":
 		return nil, f.certbot(argv)
 	}
-	// Checks, sysusers, tmpfiles, visudo, timedatectl, sh: succeed.
 	return nil, nil
 }
 
-// aptState stands in for find's listing of /etc/apt, /var/lib/apt and
-// /var/lib/dpkg: it changes whenever what apt would upgrade could.
 func (f *Fake) aptState() []byte {
 	var b strings.Builder
 	for _, p := range slices.Sorted(maps.Keys(f.Files)) {
@@ -368,7 +332,7 @@ func (f *Fake) aptState() []byte {
 func (f *Fake) dpkgQuery(argv []string) []byte {
 	i := slices.Index(argv, "--")
 	var b strings.Builder
-	if argv[1] == "-L" { // a package's files: its unit, if it has one
+	if argv[1] == "-L" {
 		for _, name := range argv[i+1:] {
 			if unit, ok := f.PackageUnits[name]; ok {
 				fmt.Fprintf(&b, "/usr/lib/systemd/system/%s\n", unit)
@@ -390,7 +354,7 @@ func (f *Fake) apt(argv []string) ([]byte, error) {
 	}
 	i := slices.Index(argv, "--")
 	switch argv[1] {
-	case "dist-upgrade": // simulated only: Upgradable packages that are installed
+	case "dist-upgrade":
 		var b strings.Builder
 		for _, name := range f.Upgradable {
 			if v, installed := f.Packages[name]; installed {
@@ -416,7 +380,7 @@ func (f *Fake) apt(argv []string) ([]byte, error) {
 				if unit, ok := f.PackageUnits[name]; ok {
 					u := f.unit(unit)
 					u.Enabled, u.Active = true, !deferred
-					if deferred { // policy-rc.d logs the start it denied
+					if deferred {
 						log := f.Files["/run/trellis/policy-rc.d.log"]
 						if log == nil {
 							log = &File{Mode: 0o644, Owner: "root", Group: "root"}
@@ -436,8 +400,6 @@ func (f *Fake) apt(argv []string) ([]byte, error) {
 	return nil, nil
 }
 
-// aptPreview answers `apt-get install -s` (simulate) and --print-uris for
-// specs: new packages, plus Upgradable ones as upgrades.
 func (f *Fake) aptPreview(specs []string, simulate bool) []byte {
 	var b strings.Builder
 	var names []string
@@ -529,7 +491,7 @@ func (f *Fake) mariadb(sql string) ([]byte, error) {
 	if out, err := f.copying(sql); out != nil || err != nil {
 		return out, err
 	}
-	if strings.Contains(sql, "information_schema.SCHEMATA") { // the engine's tagged listing
+	if strings.Contains(sql, "information_schema.SCHEMATA") {
 		var b strings.Builder
 		for _, db := range slices.Sorted(maps.Keys(f.Databases)) {
 			b.WriteString("db " + db + "\n")

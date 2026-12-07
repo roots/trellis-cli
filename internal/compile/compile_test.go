@@ -19,9 +19,11 @@ import (
 
 	"github.com/roots/trellis-cli/v2/internal/compile"
 	"github.com/roots/trellis-cli/v2/internal/config"
+	"github.com/roots/trellis-cli/v2/internal/core/manifest"
 	"github.com/roots/trellis-cli/v2/internal/lock"
-	"github.com/roots/trellis-cli/v2/internal/manifest"
 	"github.com/roots/trellis-cli/v2/internal/project"
+	"github.com/roots/trellis-cli/v2/internal/providers/acme"
+	"github.com/roots/trellis-cli/v2/internal/providers/mariadb"
 	"github.com/roots/trellis-cli/v2/internal/secrets"
 )
 
@@ -128,9 +130,13 @@ func TestExternalDatabase(t *testing.T) {
 	if !strings.Contains(env, "DB_HOST='staging-db.abc123.us-east-1.rds.amazonaws.com:3306'") {
 		t.Errorf(".env:\n%s", env)
 	}
-	u := get(t, m, manifest.KindDatabaseUser, "staging-db.abc123.us-east-1.rds.amazonaws.com/example_com@%")
-	if u.DatabaseUser.Server.Password != "rds-pass" || !u.DatabaseUser.Server.TLS {
-		t.Errorf("server = %+v", u.DatabaseUser.Server)
+	u := get(t, m, mariadb.KindUser, "staging-db.abc123.us-east-1.rds.amazonaws.com/example_com@%")
+	var us mariadb.UserSpec
+	if err := u.DecodeSpec(&us); err != nil {
+		t.Fatal(err)
+	}
+	if us.Server == nil || us.Server.Password != "rds-pass" || !us.Server.TLS {
+		t.Errorf("server = %+v", us.Server)
 	}
 }
 
@@ -275,10 +281,10 @@ func TestOwnCertificate(t *testing.T) {
 	}
 	crt := get(t, m, manifest.KindFile, "/etc/nginx/ssl/example.com.crt")
 	k := get(t, m, manifest.KindFile, "/etc/nginx/ssl/example.com.key")
-	if crt.File.Content != cert || k.File.Content != key || !k.File.Sensitive || k.File.Mode != 0o600 {
-		t.Errorf("certificate files: crt %v, key sensitive %v mode %o", crt.File.Content == cert, k.File.Sensitive, k.File.Mode)
+	if crt.File.Content != cert || k.File.Content != key || !k.File.Sensitive || k.File.Mode != "0600" {
+		t.Errorf("certificate files: crt %v, key sensitive %v mode %s", crt.File.Content == cert, k.File.Sensitive, k.File.Mode)
 	}
-	if m.Get(manifest.ID{Kind: manifest.KindCert, Name: "example.com"}) != nil || m.Get(manifest.ID{Kind: manifest.KindPackage, Name: "certbot"}) != nil {
+	if m.Get(manifest.ID{Kind: acme.KindCert, Name: "example.com"}) != nil || m.Get(manifest.ID{Kind: manifest.KindPackage, Name: "certbot"}) != nil {
 		t.Error("an own certificate still requests one")
 	}
 
@@ -307,9 +313,9 @@ func TestFullProjectCustomizations(t *testing.T) {
 
 	// The Quadlet recipe: podman, a started unit, and a secret env file.
 	get(t, m, manifest.KindPackage, "podman")
-	get(t, m, manifest.KindService, "meilisearch.service")
+	get(t, m, manifest.KindUnit, "meilisearch.service")
 	env := get(t, m, manifest.KindFile, "/etc/trellis/meilisearch.env")
-	if env.File.Mode != 0o600 || !env.File.Sensitive || !strings.Contains(env.File.Content, "MEILI_MASTER_KEY=meili-master") {
+	if env.File.Mode != "0600" || !env.File.Sensitive || !strings.Contains(env.File.Content, "MEILI_MASTER_KEY=meili-master") {
 		t.Errorf("env file = %+v", env.File)
 	}
 	// The unit's EnvironmentFile= restarts it when the file changes.
@@ -322,7 +328,7 @@ func TestFullProjectCustomizations(t *testing.T) {
 		t.Error("a command with on: must hash its watched files")
 	}
 	ts := get(t, m, manifest.KindExec, "user:tailscale-up")
-	if ts.Exec.Env["TS_AUTHKEY"] != "tskey-auth-example" || !ts.Sensitive() {
+	if ts.Exec.Env["TS_AUTHKEY"] != "tskey-auth-example" || !ts.IsSensitive() {
 		t.Errorf("command env = %v", ts.Exec.Env)
 	}
 }
@@ -361,7 +367,7 @@ environments:
 }
 
 func TestOwnershipConflict(t *testing.T) {
-	m := manifest.New("n", nil)
+	m := manifest.New("n")
 	if err := m.Add(manifest.NewRootFile("/etc/x", "a", 0o644)); err != nil {
 		t.Fatal(err)
 	}

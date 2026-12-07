@@ -13,10 +13,10 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/roots/trellis-cli/v2/internal/access"
-	"github.com/roots/trellis-cli/v2/internal/host/hosttest"
 	"github.com/roots/trellis-cli/v2/internal/ops"
 	"github.com/roots/trellis-cli/v2/internal/remote/remotetest"
 	"github.com/roots/trellis-cli/v2/internal/secrets"
+	"github.com/roots/trellis-cli/v2/internal/trellistest"
 )
 
 // team is a project of scott's, whose SSH key decrypts its secrets.
@@ -65,7 +65,7 @@ func newTeam(t *testing.T, yml string) *team {
 	write(t, filepath.Join(dir, "trellis.yml"), yml)
 	write(t, filepath.Join(dir, "keys", "scott.pub"), pub+"\n")
 	e.dir = dir
-	e.host = hosttest.New()
+	e.host = trellistest.New()
 	e.ssh = remotetest.New(e.host, "root", "web")
 	tm := &team{env: e, home: home, yml: yml, scottKey: pub}
 	for _, env := range []string{"staging", "production"} {

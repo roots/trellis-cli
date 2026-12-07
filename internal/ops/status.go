@@ -13,12 +13,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/roots/trellis-cli/v2/internal/agent"
 	"github.com/roots/trellis-cli/v2/internal/app"
 	"github.com/roots/trellis-cli/v2/internal/config"
+	"github.com/roots/trellis-cli/v2/internal/core/engine"
+	"github.com/roots/trellis-cli/v2/internal/core/manifest"
 	"github.com/roots/trellis-cli/v2/internal/devca"
-	"github.com/roots/trellis-cli/v2/internal/engine"
-	"github.com/roots/trellis-cli/v2/internal/manifest"
 	"github.com/roots/trellis-cli/v2/internal/remote"
 )
 
@@ -306,7 +305,7 @@ func siteNames(e *config.Environment) []string {
 // server's, otherwise from the server's host (a site can be checked before
 // DNS points at it). It returns the reports, and the addresses the server's
 // host resolves to (none for a VM).
-func probeSites(ctx context.Context, f *app.Factory, e *config.Environment, ep *app.Endpoint, st *agent.StatusResult) ([]SiteReport, []string) {
+func probeSites(ctx context.Context, f *app.Factory, e *config.Environment, ep *app.Endpoint, st *remote.StatusResult) ([]SiteReport, []string) {
 	server := map[string]bool{}
 	for _, a := range st.Addresses {
 		server[a] = true
@@ -364,7 +363,7 @@ func dnsRecords(sites []SiteReport, addrs []string) []DNSRecord {
 	return recs
 }
 
-func probeSite(ctx context.Context, f *app.Factory, site config.Site, server map[string]bool, direct string, roots *x509.CertPool, st *agent.StatusResult) SiteReport {
+func probeSite(ctx context.Context, f *app.Factory, site config.Site, server map[string]bool, direct string, roots *x509.CertPool, st *remote.StatusResult) SiteReport {
 	scheme := "https"
 	if !site.HTTPS.On() {
 		scheme = "http"

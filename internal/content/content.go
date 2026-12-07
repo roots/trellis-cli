@@ -20,10 +20,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/roots/trellis-cli/v2/internal/host"
-	"github.com/roots/trellis-cli/v2/internal/manifest"
-	"github.com/roots/trellis-cli/v2/internal/mariadb"
-	"github.com/roots/trellis-cli/v2/internal/release"
+	"github.com/roots/trellis-cli/v2/internal/apps/release"
+	"github.com/roots/trellis-cli/v2/internal/core/host"
+	"github.com/roots/trellis-cli/v2/internal/providers/mariadb"
 	"github.com/roots/trellis-cli/v2/internal/rewrite"
 )
 
@@ -147,7 +146,7 @@ type database struct {
 }
 
 // inspect looks at databases.
-func inspect(ctx context.Context, h host.Host, server *manifest.DBServer, names ...string) ([]database, error) {
+func inspect(ctx context.Context, h host.Host, server *mariadb.Server, names ...string) ([]database, error) {
 	var sql strings.Builder
 	for _, n := range names {
 		s := mariadb.String(n)
@@ -229,9 +228,9 @@ type Log func(step, detail string)
 // UndoRequest swaps a site's database with what it had before the last
 // import.
 type UndoRequest struct {
-	Database string             `json:"database"`
-	Server   *manifest.DBServer `json:"server,omitempty"`
-	Site     string             `json:"site"`
+	Database string          `json:"database"`
+	Server   *mariadb.Server `json:"server,omitempty"`
+	Site     string          `json:"site"`
 	// Flush runs in the site's current code afterwards.
 	Flush []release.Command `json:"flush,omitempty"`
 }
@@ -267,7 +266,7 @@ func Undo(ctx context.Context, h host.Host, r UndoRequest, log Log) (*Undone, er
 	moves = append(moves, renames(old.tables, prev, r.Database)...)
 	moves = append(moves, renames(live.tables, in, prev)...)
 	ctx = context.WithoutCancel(ctx)
-	_, err = h.Run(ctx, mariadb.Cmd(r.Server, drop(in)+mariadb.CreateDatabase(in)+rename(moves)+drop(in)))
+	_, err = h.Run(ctx, mariadb.Cmd(r.Server, drop(in)+mariadb.CreateDatabase(in, "", "")+rename(moves)+drop(in)))
 	if err != nil {
 		return nil, busy(err)
 	}

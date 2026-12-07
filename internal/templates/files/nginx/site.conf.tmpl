@@ -1,6 +1,6 @@
-# Managed by Trellis. Add server-level config in server/nginx/sites/{{ .Site.Name }}/.
+# Managed by Trellis. Add server-level config in server/files/etc/nginx/includes.d/{{ .Site.Name }}/.
 {{- $root := printf "/srv/www/%s" .Site.Name }}
-{{- if .HTTPS }}
+{{- if and .HTTPS (ne .Part "https") }}
 server {
   listen 80;
   listen [::]:80;
@@ -14,12 +14,25 @@ server {
 }
 {{- end }}
 {{- range .Site.Redirects }}
+{{- if ne $.Part "https" }}
 
-# Redirect {{ . }} to the canonical host in one hop, from HTTP and HTTPS.
+# Redirect {{ . }} to the canonical host in one hop (HTTP).
 server {
   listen 80;
   listen [::]:80;
-{{- if $.HTTPS }}
+  server_name {{ . }};
+  location ^~ /.well-known/acme-challenge/ {
+    root /srv/www/acme;
+  }
+  location / {
+    return 301 {{ $.Scheme }}://{{ $.Site.Domain }}$request_uri;
+  }
+}
+{{- end }}
+{{- if and $.HTTPS (ne $.Part "http") }}
+
+# Redirect {{ . }} to the canonical host in one hop (HTTPS).
+server {
   listen 443 ssl;
   listen [::]:443 ssl;
   listen 443 quic;
@@ -30,12 +43,9 @@ server {
   quic_gso on;
   add_header Alt-Svc 'h3=":443"; ma=86400';
   keepalive_timeout 300s; # amortize TLS handshakes
-{{- end }}
   server_name {{ . }};
-{{- if $.HTTPS }}
   ssl_certificate     {{ $.CertPath }};
   ssl_certificate_key {{ $.KeyPath }};
-{{- end }}
   location ^~ /.well-known/acme-challenge/ {
     root /srv/www/acme;
   }
@@ -44,6 +54,8 @@ server {
   }
 }
 {{- end }}
+{{- end }}
+{{- if ne .Part "http" }}
 
 server {
   listen {{ if .HTTPS }}443 ssl{{ else }}80{{ end }};
@@ -77,7 +89,7 @@ server {
   add_header Content-Security-Policy "frame-ancestors 'self'" always;
   add_header Access-Control-Allow-Origin $cors;
   # Long browser cache lifetimes are opt-in (as in Trellis): add
-  # `expires $expires;` in server/nginx/sites/{{ .Site.Name }}/.
+  # `expires $expires;` in server/files/etc/nginx/includes.d/{{ .Site.Name }}/.
 {{- if .Development }}
   sendfile off;
 {{- end }}
@@ -157,3 +169,4 @@ server {
 {{- end }}
   }
 }
+{{- end }}

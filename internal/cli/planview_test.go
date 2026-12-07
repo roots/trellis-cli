@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/roots/trellis-cli/v2/internal/engine"
-	"github.com/roots/trellis-cli/v2/internal/manifest"
+	"github.com/roots/trellis-cli/v2/internal/core/engine"
+	"github.com/roots/trellis-cli/v2/internal/core/manifest"
 )
 
 func TestFileArea(t *testing.T) {
@@ -29,7 +29,7 @@ func TestFileArea(t *testing.T) {
 }
 
 func file(path string, notify ...manifest.Notify) manifest.Resource {
-	return manifest.Resource{Kind: manifest.KindFile, Name: path, File: &manifest.File{Path: path, Mode: 0o644}, Notify: notify}
+	return manifest.Resource{Kind: manifest.KindFile, Name: path, File: &manifest.File{Path: path, Mode: "0644"}, Notify: notify}
 }
 
 func TestPlanView(t *testing.T) {
@@ -43,8 +43,8 @@ func TestPlanView(t *testing.T) {
 		{Op: engine.OpPrune, Resource: file("/etc/nginx/sites/old.conf", nginx)},
 		// mariadb starts in this run: its config change doesn't restart it.
 		{Op: engine.OpCreate, Resource: file("/etc/mysql/mariadb.conf.d/90-trellis.cnf", maria)},
-		{Op: engine.OpUpdate, Resource: manifest.Resource{Kind: manifest.KindService, Name: "mariadb.service", Service: &manifest.Service{Unit: "mariadb.service"}}, Reasons: []string{"enable", "start"}},
-		{Op: engine.OpUpdate, Resource: manifest.Resource{Kind: manifest.KindService, Name: "nftables.service", Service: &manifest.Service{Unit: "nftables.service"}}, Reasons: []string{"enable", "start"}},
+		{Op: engine.OpUpdate, Resource: manifest.Resource{Kind: manifest.KindUnit, Name: "mariadb.service", Unit: &manifest.Unit{Unit: "mariadb.service"}}, Reasons: []string{"enable", "start"}},
+		{Op: engine.OpUpdate, Resource: manifest.Resource{Kind: manifest.KindUnit, Name: "nftables.service", Unit: &manifest.Unit{Unit: "nftables.service"}}, Reasons: []string{"enable", "start"}},
 		{Op: engine.OpRun, Resource: manifest.Resource{Kind: manifest.KindExec, Name: "timezone", Exec: &manifest.Exec{Command: []string{"timedatectl"}}}},
 		{Op: engine.OpRun, Resource: manifest.Resource{Kind: manifest.KindExec, Name: "swapfile", Exec: &manifest.Exec{Command: []string{"sh"}}}},
 	}}

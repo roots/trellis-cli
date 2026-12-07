@@ -9,7 +9,8 @@ import (
 
 	"github.com/roots/trellis-cli/v2/internal/app"
 	"github.com/roots/trellis-cli/v2/internal/config"
-	"github.com/roots/trellis-cli/v2/internal/engine"
+	"github.com/roots/trellis-cli/v2/internal/core/engine"
+	"github.com/roots/trellis-cli/v2/internal/overlay/modules"
 	"github.com/roots/trellis-cli/v2/internal/ui"
 )
 
@@ -17,7 +18,7 @@ import (
 type Updated struct {
 	Environment string `json:"environment"`
 	Server      string `json:"server"`
-	*engine.UpgradeResult
+	*modules.UpgradeResult
 }
 
 // ServerUpdate installs waiting package updates on env's server now (what

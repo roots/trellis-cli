@@ -5,6 +5,8 @@ package modules
 import (
 	"fmt"
 	"net"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/roots/trellis-cli/v2/internal/core/manifest"
@@ -235,7 +237,8 @@ func Journald(b *builder.Builder) {
 	b.Add(manifest.NewRootFile("/etc/systemd/journald.conf.d/50-"+b.Namespace+".conf", conf, 0o644, overlay.JournaldRestart))
 }
 
-// Updates configures unattended-upgrades using all registered b.Origins().
+// Updates configures unattended-upgrades using all registered b.Origins() and
+// blacklists packages pinned via b.PinnedPackages().
 // mode is "all", "distro", or "off"; distro is "ubuntu" or "debian".
 func Updates(b *builder.Builder, mode, distro string) {
 	b.Pkg("unattended-upgrades")
@@ -247,16 +250,24 @@ func Updates(b *builder.Builder, mode, distro string) {
 		strings.TrimPrefix(b.Header, "# "), upgradeFlag)
 
 	var patterns []string
-	if mode == "all" {
+	if mode != "distro" {
 		if distro == "ubuntu" {
 			patterns = append(patterns, `"origin=Ubuntu,archive=${distro_codename}-updates";`)
+		} else {
+			patterns = append(patterns, `"origin=Debian,codename=${distro_codename}-updates";`)
 		}
-		for _, origin := range b.Origins() {
+		origins := b.Origins()
+		slices.Sort(origins)
+		for _, origin := range slices.Compact(origins) {
 			patterns = append(patterns, fmt.Sprintf(`"origin=%s,codename=${distro_codename}";`, origin))
 		}
 	}
 	var ua strings.Builder
-	fmt.Fprintf(&ua, "// %s (auto_updates: %s).\n", strings.TrimPrefix(b.Header, "# "), mode)
+	label := mode
+	if mode == "off" {
+		label = "false"
+	}
+	fmt.Fprintf(&ua, "// %s (auto_updates: %s).\n", strings.TrimPrefix(b.Header, "# "), label)
 	if len(patterns) > 0 {
 		ua.WriteString("Unattended-Upgrade::Origins-Pattern {\n")
 		for _, p := range patterns {
@@ -265,6 +276,13 @@ func Updates(b *builder.Builder, mode, distro string) {
 		ua.WriteString("};\n")
 	}
 	ua.WriteString("Dpkg::Options { \"--force-confdef\"; \"--force-confold\"; };\n")
+	if pins := b.PinnedPackages(); len(pins) > 0 {
+		ua.WriteString("// Pinned in lockfile.\nUnattended-Upgrade::Package-Blacklist {\n")
+		for _, p := range pins {
+			fmt.Fprintf(&ua, "\t\"^%s$\";\n", regexp.QuoteMeta(p))
+		}
+		ua.WriteString("};\n")
+	}
 
 	b.Add(
 		manifest.NewRootFile("/etc/apt/apt.conf.d/20auto-upgrades", autoUpgrades, 0o644),

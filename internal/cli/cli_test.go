@@ -17,10 +17,10 @@ import (
 	"github.com/roots/trellis-cli/v2/internal/cli"
 	"github.com/roots/trellis-cli/v2/internal/devca"
 	"github.com/roots/trellis-cli/v2/internal/github"
-	"github.com/roots/trellis-cli/v2/internal/host/hosttest"
 	"github.com/roots/trellis-cli/v2/internal/lock"
 	"github.com/roots/trellis-cli/v2/internal/remote"
 	"github.com/roots/trellis-cli/v2/internal/remote/remotetest"
+	"github.com/roots/trellis-cli/v2/internal/trellistest"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")
@@ -30,7 +30,7 @@ type env struct {
 	t      *testing.T
 	dir    string // the project (trellis/)
 	ssh    *remotetest.FakeSSH
-	host   *hosttest.Fake
+	host   *trellistest.Fake
 	getenv map[string]string
 	tty    bool
 	stdin  string
@@ -60,7 +60,7 @@ func newEnv(t *testing.T, project string) *env {
 	if err := os.CopyFS(dir, os.DirFS(filepath.Join("..", "testdata", "projects", project))); err != nil {
 		t.Fatal(err)
 	}
-	h := hosttest.New()
+	h := trellistest.New()
 	// Your own Trellis settings and development CA stay out of tests.
 	t.Setenv("TRELLIS_CONFIG_DIR", filepath.Join(root, "config"))
 	return &env{t: t, dir: dir, host: h, ssh: remotetest.New(h, "root", "web"), getenv: map[string]string{}}
@@ -280,7 +280,7 @@ func TestDeployAndRollback(t *testing.T) {
 	// Another deploy says what's new since the one it replaces, and in
 	// GitHub Actions adds itself to the job summary.
 	first, _ := exec.Command("git", "-C", site, "rev-parse", "--short=7", "HEAD").Output()
-	e.host.Outputs = map[string]string{"readlink /srv/www/example.com/current": "releases/20261201120000-" + strings.TrimSpace(string(first)) + "\n"}
+	e.host.Outputs = map[string]string{"readlink -- /srv/www/example.com/current": "releases/20261201120000-" + strings.TrimSpace(string(first)) + "\n"}
 	write(filepath.Join(site, "index.php"), "<?php\n", 0o644)
 	git(t, site, "add", ".")
 	git(t, site, "commit", "-qm", "Fix checkout totals")
@@ -295,8 +295,8 @@ func TestDeployAndRollback(t *testing.T) {
 	}
 
 	e.host.Outputs = map[string]string{
-		"readlink /srv/www/example.com/current": "releases/20261201120000-bbbbbbb\n",
-		"ls -1 /srv/www/example.com/releases":   "20261130000000-aaaaaaa\n20261201120000-bbbbbbb\n",
+		"readlink -- /srv/www/example.com/current": "releases/20261201120000-bbbbbbb\n",
+		"ls -1 -- /srv/www/example.com/releases":   "20261130000000-aaaaaaa\n20261201120000-bbbbbbb\n",
 	}
 	r = e.run("rollback", "production", "--json")
 	r.want(t, 0, `"to": "20261130000000-aaaaaaa"`, `"version": 1`)
@@ -308,7 +308,7 @@ func TestDeployAndRollback(t *testing.T) {
 func TestShow(t *testing.T) {
 	e := newEnv(t, "minimal")
 	r := e.run("show", "production")
-	r.want(t, 0, "# server 203.0.113.10", "/etc/nginx/sites/example.com.conf")
+	r.want(t, 0, "# node 203.0.113.10", "/etc/nginx/sites/example.com.http.conf", "/etc/nginx/sites-available/example.com.https.conf")
 	r = e.run("show", "production", "--json")
 	r.want(t, 0, `"version": 1`, `"node": "203.0.113.10"`)
 	if strings.Contains(r.out, "DB_PASSWORD='") {

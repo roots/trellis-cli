@@ -1,4 +1,4 @@
-package hosttest
+package trellistest
 
 import (
 	"errors"
@@ -9,11 +9,6 @@ import (
 	"strings"
 )
 
-// The fake MariaDB knows databases' tables, each as the SQL that makes it
-// (one INSERT is all that's needed), and what copying databases asks of
-// it.
-
-// zstdMagic stands in for compression.
 var zstdMagic = []byte{0x28, 0xb5, 0x2f, 0xfd}
 
 var (
@@ -23,13 +18,11 @@ var (
 	dumpTableRe = regexp.MustCompile("CREATE TABLE `([^`]+)`")
 )
 
-// SetTables makes database db hold tables: their names and SQL.
 func (f *Fake) SetTables(db string, tables map[string]string) {
 	f.Databases[db] = true
 	f.Tables[db] = tables
 }
 
-// copying answers package content's statements.
 func (f *Fake) copying(sql string) ([]byte, error) {
 	if strings.Contains(sql, "information_schema.TRIGGERS") {
 		var b strings.Builder
@@ -70,7 +63,6 @@ func (f *Fake) copying(sql string) ([]byte, error) {
 		if f.RenameFails != "" {
 			return nil, errors.New(f.RenameFails)
 		}
-		// All of them, or none.
 		next := map[string]map[string]string{}
 		for db, t := range f.Tables {
 			next[db] = maps.Clone(t)
@@ -93,7 +85,6 @@ func (f *Fake) copying(sql string) ([]byte, error) {
 	return nil, nil
 }
 
-// dump is mariadb-dump: tables' SQL, each after its CREATE TABLE.
 func (f *Fake) dump(argv []string) ([]byte, error) {
 	db := argv[len(argv)-1]
 	var b strings.Builder
@@ -113,7 +104,6 @@ func (f *Fake) dump(argv []string) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-// load is mariadb reading a dump into db.
 func (f *Fake) load(db, sql string) error {
 	if !f.Databases[db] {
 		return fmt.Errorf("ERROR 1049: unknown database %s", db)

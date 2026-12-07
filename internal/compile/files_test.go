@@ -9,7 +9,7 @@ import (
 
 	"github.com/roots/trellis-cli/v2/internal/compile"
 	"github.com/roots/trellis-cli/v2/internal/config"
-	"github.com/roots/trellis-cli/v2/internal/manifest"
+	"github.com/roots/trellis-cli/v2/internal/core/manifest"
 	"github.com/roots/trellis-cli/v2/internal/project"
 )
 
@@ -77,18 +77,18 @@ func TestServerFileRules(t *testing.T) {
 	if m.Get(manifest.ID{Kind: manifest.KindFile, Name: "/etc/nginx/includes.d/elsewhere.com/a.conf"}) != nil {
 		t.Error("includes for a site this environment doesn't have must be skipped")
 	}
-	if h := get(t, m, manifest.KindFile, "/etc/nginx/htpasswd/example.com").File; !h.Sensitive || h.Mode != 0o640 || h.Group != "www-data" || h.Content != "u:h\n" {
+	if h := get(t, m, manifest.KindFile, "/etc/nginx/htpasswd/example.com").File; !h.Sensitive || h.Mode != "0640" || h.Group != "www-data" || h.Content != "u:h\n" {
 		t.Errorf("htpasswd = %+v", h)
 	}
 
 	// Units: [Install] means enabled and started.
-	if s := get(t, m, manifest.KindService, "worker.service").Service; s.Enabled == nil || !*s.Enabled || !s.Active {
+	if s := get(t, m, manifest.KindUnit, "worker.service").Unit; s.Enabled == nil || !*s.Enabled || !s.Active {
 		t.Errorf("worker = %+v", s)
 	}
 	if !notifies("/etc/systemd/system/worker.service", "systemctl\x00daemon-reload") || !notifies("/etc/systemd/system/worker.service", "unit:worker.service") {
 		t.Error("a unit change must daemon-reload and restart it")
 	}
-	if m.Get(manifest.ID{Kind: manifest.KindService, Name: "job.service"}) != nil {
+	if m.Get(manifest.ID{Kind: manifest.KindUnit, Name: "job.service"}) != nil {
 		t.Error("a unit without [Install] is started by its trigger, not by Trellis")
 	}
 	if !notifies("/etc/systemd/system/job.service", "unit:job.service") {
@@ -99,29 +99,29 @@ func TestServerFileRules(t *testing.T) {
 		"/etc/systemd/system/worker.service":       "worker.service",
 		"/etc/containers/systemd/search.container": "search.service",
 	} {
-		if u := get(t, m, manifest.KindFile, path).File.Unit; u != unit {
+		if u := get(t, m, manifest.KindFile, path).File.DefinesUnit; u != unit {
 			t.Errorf("%s defines unit %q, want %q (stopped when the file is removed)", path, u, unit)
 		}
 	}
-	get(t, m, manifest.KindService, "job.timer")
+	get(t, m, manifest.KindUnit, "job.timer")
 	if !notifies("/etc/systemd/system/nginx.service.d/limits.conf", "unit:nginx.service") {
 		t.Error("a drop-in must restart its unit")
 	}
 	get(t, m, manifest.KindPackage, "podman")
-	if s := get(t, m, manifest.KindService, "search.service").Service; s.Enabled != nil || !s.Active {
+	if s := get(t, m, manifest.KindUnit, "search.service").Unit; s.Enabled != nil || !s.Active {
 		t.Errorf("quadlet units are enabled by their generator: %+v", s)
 	}
 
-	if f := get(t, m, manifest.KindFile, "/etc/sudoers.d/deployers").File; f.Mode != 0o440 || len(f.Validate) == 0 {
+	if f := get(t, m, manifest.KindFile, "/etc/sudoers.d/deployers").File; f.Mode != "0440" || len(f.Validate) == 0 {
 		t.Errorf("sudoers = %+v", f)
 	}
 	if !notifies("/etc/sysctl.d/90-tuning.conf", "sysctl\x00--system") {
 		t.Error("sysctl.d must apply")
 	}
-	if get(t, m, manifest.KindFile, "/usr/local/bin/report").File.Mode != 0o755 {
+	if get(t, m, manifest.KindFile, "/usr/local/bin/report").File.Mode != "0755" {
 		t.Error("/usr/local/bin files are executable")
 	}
-	if f := get(t, m, manifest.KindFile, "/opt/thing/config.json"); f.File.Mode != 0o755 || len(f.Notify) != 0 {
+	if f := get(t, m, manifest.KindFile, "/opt/thing/config.json"); f.File.Mode != "0755" || len(f.Notify) != 0 {
 		t.Errorf("unknown paths keep the project file's mode and have no effect: %+v", f)
 	}
 	if get(t, m, manifest.KindFile, "/etc/motd").File.Content != "production\n" {
@@ -136,15 +136,15 @@ func TestServerFileErrors(t *testing.T) {
 	for name, tc := range map[string]struct {
 		path, want string
 	}{
-		"trellis owns it":    {"server/files/etc/nginx/nginx.conf", "managed by Trellis"},
-		"denied prefix":      {"server/files/srv/www/example.com/x", "can't be managed"},
-		"other php version":  {"server/files/etc/php/8.1/fpm/conf.d/x.ini", "use /etc/php/8.4/"},
-		"cron name with dot": {"server/files/etc/cron.d/a.cron", "cron ignores"},
-		"old location":       {"server/nginx/http.d/x.conf", "moved to server/files/etc/nginx/conf.d/"},
-		"unknown location":   {"server/stuff/x", "unknown location"},
-		"unknown env":        {"server/env/prod/files/etc/x", `no environment named "prod"`},
-		"bad template":       {"server/files/etc/x.tmpl", "template"},
-		"missing secret":     {"server/files/etc/y.tmpl", "nope"},
+		"trellis owns it":   {"server/files/etc/nginx/nginx.conf", "already managed"},
+		"denied prefix":     {"server/files/srv/www/example.com/x", "cannot be managed"},
+		"other php version": {"server/files/etc/php/8.1/fpm/conf.d/x.ini", "use /etc/php/8.4/"},
+		"sudoers with dot":  {"server/files/etc/sudoers.d/a.conf", "sudo ignores"},
+		"old location":      {"server/nginx/http.d/x.conf", "moved to server/files/etc/nginx/conf.d/"},
+		"unknown location":  {"server/stuff/x", "unknown location"},
+		"unknown env":       {"server/env/prod/files/etc/x", `no environment named "prod"`},
+		"bad template":      {"server/files/etc/x.tmpl", "template"},
+		"missing secret":    {"server/files/etc/y.tmpl", "nope"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			content := "x\n"

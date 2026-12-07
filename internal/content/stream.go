@@ -1,4 +1,4 @@
-package agent
+package content
 
 import (
 	"encoding/binary"
@@ -7,13 +7,12 @@ import (
 	"io"
 )
 
-// A database travels on the connection beside the JSON lines, in chunks: a
-// 4-byte length (big-endian) and that many bytes. A chunk of no bytes ends
-// it, so a connection that's lost can't pass for the end.
+// Binary chunk framing for streaming database dumps alongside NDJSON agent
+// messages (4-byte big-endian length header + bytes, zero-length terminator).
 
 const maxChunk = 1 << 20
 
-// ChunkWriter writes chunks to W.
+// ChunkWriter writes length-prefixed chunks to W.
 type ChunkWriter struct{ W io.Writer }
 
 func (c ChunkWriter) Write(p []byte) (int, error) {
@@ -29,7 +28,7 @@ func (c ChunkWriter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// Close ends the chunks, leaving W open.
+// Close writes the zero-length terminating chunk, leaving W open.
 func (c ChunkWriter) Close() error { return c.chunk(nil) }
 
 func (c ChunkWriter) chunk(p []byte) error {
@@ -42,10 +41,10 @@ func (c ChunkWriter) chunk(p []byte) error {
 	return err
 }
 
-// ErrCut is a chunk reader's error when the connection was lost.
+// ErrCut indicates EOF before the zero-length terminating chunk.
 var ErrCut = errors.New("the connection closed before the whole database had arrived")
 
-// ChunkReader reads chunks from R until the last one.
+// ChunkReader reads length-prefixed chunks from R until the terminating 0-byte chunk.
 type ChunkReader struct {
 	R    io.Reader
 	left int
@@ -82,7 +81,7 @@ func (c *ChunkReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// Ended reports whether the last chunk was read.
+// Ended reports whether the zero-length terminating chunk was read.
 func (c *ChunkReader) Ended() bool { return c.end == io.EOF }
 
 func (c *ChunkReader) fail(err error) error {
@@ -93,17 +92,14 @@ func (c *ChunkReader) fail(err error) error {
 	return err
 }
 
-// chunker turns what's read from r into chunks: a reader of
-// the chunks, for a process's stdin. Only the end of r ends the chunks: an
-// error cuts them off.
 type chunker struct {
 	r    io.Reader
-	buf  []byte // a chunk being read out
-	out  []byte // what's left of it
+	buf  []byte
+	out  []byte
 	done error
 }
 
-// Chunks is a reader of r in chunks.
+// Chunks wraps r as a length-prefixed chunk stream.
 func Chunks(r io.Reader) io.Reader { return &chunker{r: r, buf: make([]byte, 4+64<<10)} }
 
 func (c *chunker) Read(p []byte) (int, error) {

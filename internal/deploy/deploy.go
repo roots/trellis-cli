@@ -27,8 +27,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/roots/trellis-cli/v2/internal/apps/release"
 	"github.com/roots/trellis-cli/v2/internal/config"
-	"github.com/roots/trellis-cli/v2/internal/release"
 	"github.com/roots/trellis-cli/v2/internal/stack"
 )
 
@@ -306,16 +306,25 @@ func Spec(env *config.Environment, site config.Site, art Artifact, sr stack.Rele
 	for _, w := range site.Writable {
 		shared = append(shared, release.Link{Path: strings.Trim(w, "/"), Target: "shared/" + config.SharedName(w)})
 	}
+	id := now.UTC().Format("20060102150405") + "-" + short(art.Commit)
+	siteDir := path.Join("/srv/www", site.Name)
 	s := release.Spec{
-		Site:     site.Name,
-		ID:       now.UTC().Format("20060102150405") + "-" + short(art.Commit),
+		App:      site.Name,
+		Root:     "/srv/www",
+		ID:       id,
 		Artifact: art.RemotePath(),
 		Shared:   shared,
 		Before:   slices.Clone(sr.Before),
 		Upkeep:   slices.Clone(sr.Upkeep),
 		Units:    slices.Clone(sr.Units),
-		Env:      []string{"TRELLIS_ENV=" + env.Name, "TRELLIS_COMMIT=" + art.Commit},
-		Keep:     site.Deploy.Keep,
+		Env: []string{
+			"TRELLIS_ENV=" + env.Name,
+			"TRELLIS_COMMIT=" + art.Commit,
+			"TRELLIS_SITE=" + site.Name,
+			"TRELLIS_RELEASE=" + path.Join(siteDir, "releases", id),
+			"TRELLIS_CURRENT=" + path.Join(siteDir, "current"),
+		},
+		Keep: site.Deploy.Keep,
 	}
 	if own.Release != nil {
 		s.Before = append(s.Before, *own.Release)

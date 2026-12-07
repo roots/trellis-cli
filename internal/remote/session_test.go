@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/roots/trellis-cli/v2/internal/engine"
-	"github.com/roots/trellis-cli/v2/internal/host/hosttest"
+	"github.com/roots/trellis-cli/v2/internal/apps/release"
+	"github.com/roots/trellis-cli/v2/internal/core/engine"
 	"github.com/roots/trellis-cli/v2/internal/project"
-	"github.com/roots/trellis-cli/v2/internal/release"
 	"github.com/roots/trellis-cli/v2/internal/remote"
 	"github.com/roots/trellis-cli/v2/internal/remote/remotetest"
+	"github.com/roots/trellis-cli/v2/internal/trellistest"
 )
 
 // session compiles project/env and connects a session to a fake server.
@@ -37,7 +37,7 @@ func session(t *testing.T, name, env string, s *remote.Session, f *remotetest.Fa
 
 func TestSessionPlanApplyWithExternalDatabase(t *testing.T) {
 	ctx := context.Background()
-	h := hosttest.New()
+	h := trellistest.New()
 	h.Files["/etc/os-release"].Data = []byte("ID=debian\nVERSION_ID=\"13\"\n") // the fixture says os: debian-13
 	f := &remotetest.FakeSSH{Host: h, Users: map[string]bool{"root": true}, Installed: map[string]bool{}}
 	s := &remote.Session{User: "root"}
@@ -81,7 +81,7 @@ func TestSessionPlanApplyWithExternalDatabase(t *testing.T) {
 }
 
 func TestHostOverride(t *testing.T) {
-	f := &remotetest.FakeSSH{Host: hosttest.New(), Users: map[string]bool{"root": true}, Installed: map[string]bool{}}
+	f := &remotetest.FakeSSH{Host: trellistest.New(), Users: map[string]bool{"root": true}, Installed: map[string]bool{}}
 	s := &remote.Session{User: "root", Host: "10.0.0.9", Port: 2222}
 	_, srv := session(t, "minimal", "production", s, f)
 	if srv.Target.Host != "10.0.0.9" || srv.Target.Port != 2222 {
@@ -106,7 +106,7 @@ func TestDevelopmentNeedsAHost(t *testing.T) {
 
 func TestSessionDeployAndRollback(t *testing.T) {
 	ctx := context.Background()
-	h := hosttest.New()
+	h := trellistest.New()
 	// web logs in with a deploy key and has no sudo (beyond its PHP-FPM
 	// reload rule, which sudo -n true doesn't match).
 	f := &remotetest.FakeSSH{Host: h, Users: map[string]bool{"web": true}, Installed: map[string]bool{}, PasswordSudo: true}
@@ -119,7 +119,7 @@ func TestSessionDeployAndRollback(t *testing.T) {
 
 	art := remote.Artifact{Data: []byte("tarball"), SHA256: "abc123", Path: "/home/web/.cache/trellis/abc123.tar.gz"}
 	units := []release.Unit{{Name: "php8.4-fpm.service", Action: release.Reload}}
-	spec := release.Spec{Site: "example.com", ID: "20261125120000-0123456", Artifact: art.Path, Units: units,
+	spec := release.Spec{App: "example.com", Root: "/srv/www", ID: "20261125120000-0123456", Artifact: art.Path, Units: units,
 		Shared: []release.Link{{Path: ".env", Target: "shared/.env"}}}
 	var steps []string
 	res, err := s.Deploy(ctx, srv, art, spec, func(e engine.Event) { steps = append(steps, e.Target) })
@@ -145,8 +145,8 @@ func TestSessionDeployAndRollback(t *testing.T) {
 	}
 
 	h.Outputs = map[string]string{
-		"readlink /srv/www/example.com/current": "releases/20261125120000-0123456\n",
-		"ls -1 /srv/www/example.com/releases":   "20261120000000-aaaaaaa\n20261125120000-0123456\n",
+		"readlink -- /srv/www/example.com/current": "releases/20261125120000-0123456\n",
+		"ls -1 -- /srv/www/example.com/releases":   "20261120000000-aaaaaaa\n20261125120000-0123456\n",
 	}
 	res, err = s.Rollback(ctx, srv, "example.com", units, nil)
 	if err != nil {
@@ -166,17 +166,17 @@ func TestSessionDeployAndRollback(t *testing.T) {
 // with the agent apply installed.
 func TestDeployThroughSudo(t *testing.T) {
 	ctx := context.Background()
-	h := hosttest.New()
+	h := trellistest.New()
 	f := &remotetest.FakeSSH{Host: h, Users: map[string]bool{"lima": true}, Installed: map[string]bool{}}
 	bin := remotetest.Binary(t)
-	f.Installed["203.0.113.10"+bin.RemotePath()] = true
+	f.Installed["203.0.113.10"+remote.RemotePath(bin)] = true
 	s := &remote.Session{User: "lima", RunAs: "web"}
 	_, srv := session(t, "minimal", "production", s, f)
 	if f.Uploads != 0 {
 		t.Errorf("uploaded the agent although apply installed it")
 	}
 	art := remote.Artifact{Data: []byte("tarball"), SHA256: "abc123", Path: "/home/web/.cache/trellis/abc123.tar.gz"}
-	spec := release.Spec{Site: "example.com", ID: "20261125120000-0123456", Artifact: art.Path}
+	spec := release.Spec{App: "example.com", Root: "/srv/www", ID: "20261125120000-0123456", Artifact: art.Path}
 	if _, err := s.Deploy(ctx, srv, art, spec, nil); err != nil {
 		t.Fatal(err)
 	}

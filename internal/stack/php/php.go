@@ -7,15 +7,17 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/roots/trellis-cli/v2/internal/apps/layout"
+	"github.com/roots/trellis-cli/v2/internal/apps/release"
+	"github.com/roots/trellis-cli/v2/internal/compile/keys"
 	"github.com/roots/trellis-cli/v2/internal/config"
-	m "github.com/roots/trellis-cli/v2/internal/manifest"
-	"github.com/roots/trellis-cli/v2/internal/release"
+	m "github.com/roots/trellis-cli/v2/internal/core/manifest"
+	"github.com/roots/trellis-cli/v2/internal/overlay/builder"
 	"github.com/roots/trellis-cli/v2/internal/stack"
 	"github.com/roots/trellis-cli/v2/internal/templates"
 )
 
 const (
-	suryFingerprint        = "15058500A0235D97F5D10063B188E2B695BD4743"
 	defaultComposerVersion = "latest-2.x"
 )
 
@@ -72,8 +74,8 @@ func Reload(e *config.Environment) m.Notify {
 }
 
 // Sandbox is the systemd sandbox for everything that runs the site's PHP
-// code (PHP-FPM, WP-Cron).
-func Sandbox(b stack.Builder) string { return b.Render("systemd/php-sandbox.conf", nil) }
+// code (PHP-FPM, WP-Cron), reusing Layer 2 apps/layout.Sandbox("trellis").
+func Sandbox(_ stack.Builder) string { return layout.Sandbox("trellis") }
 
 // INI is the server's php.ini settings: Trellis's defaults, then php.ini
 // from trellis.yml.
@@ -92,9 +94,9 @@ func INI(e *config.Environment) map[string]string {
 func Install(b stack.Builder, sites []config.Site) {
 	env := b.Env()
 	v := Version(env)
-	b.Repo(stack.AptRepo{
+	b.Repo(builder.AptRepo{
 		Name: "sury-php", URI: "https://packages.sury.org/php/", Suite: codename(env), Components: "main",
-		KeyURL: "https://packages.sury.org/php/apt.gpg", KeyFile: "sury-php.gpg", Fingerprints: []string{suryFingerprint},
+		KeyFile: "sury-php.gpg", KeyData: keys.SuryPHP,
 		Origin: "deb.sury.org",
 	})
 	for _, ext := range []string{"bcmath", "cli", "curl", "fpm", "imagick", "intl", "mbstring", "mysql", "xml", "zip"} {
@@ -114,7 +116,7 @@ func Install(b stack.Builder, sites []config.Site) {
 		m.NewRootFile("/etc/systemd/system/"+Unit(env)+".d/50-trellis-sandbox.conf",
 			"# Managed by Trellis.\n[Service]\n"+Sandbox(b), 0o644,
 			stack.DaemonReload, m.RestartUnit(Unit(env), "php-fpm"+v, "-t")),
-		m.NewService(Unit(env), stack.Enabled, true),
+		m.NewUnit(Unit(env), stack.Enabled, true),
 	)
 	// Exactly the reload deploys need; `service` for existing deploy hooks.
 	b.WebSudo("/usr/bin/systemctl reload "+Unit(env), "/usr/sbin/service php"+v+"-fpm reload")
@@ -134,11 +136,11 @@ func objectCaches(b stack.Builder, sites []config.Site) {
 	}
 	if redis {
 		b.Pkg("redis-server", "php"+v+"-redis")
-		b.Add(m.NewService("redis-server.service", stack.Enabled, true))
+		b.Add(m.NewUnit("redis-server.service", stack.Enabled, true))
 	}
 	if memcached {
 		b.Pkg("memcached", "php"+v+"-memcached")
-		b.Add(m.NewService("memcached.service", stack.Enabled, true))
+		b.Add(m.NewUnit("memcached.service", stack.Enabled, true))
 	}
 }
 

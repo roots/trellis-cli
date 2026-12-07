@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/roots/trellis-cli/v2/internal/apps/release"
 	"github.com/roots/trellis-cli/v2/internal/config"
-	"github.com/roots/trellis-cli/v2/internal/release"
 )
 
 // Command is one of a site's deploy commands (config.DeployCommand) that

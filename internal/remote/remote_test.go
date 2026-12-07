@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/roots/trellis-cli/v2/internal/agent"
-	"github.com/roots/trellis-cli/v2/internal/host/hosttest"
-	"github.com/roots/trellis-cli/v2/internal/manifest"
+	"github.com/roots/trellis-cli/v2/internal/core/agent"
+	"github.com/roots/trellis-cli/v2/internal/core/manifest"
 	"github.com/roots/trellis-cli/v2/internal/remote"
 	"github.com/roots/trellis-cli/v2/internal/remote/remotetest"
+	"github.com/roots/trellis-cli/v2/internal/trellistest"
 )
 
 func TestArgvMultiplexes(t *testing.T) {
@@ -27,7 +27,7 @@ func TestArgvMultiplexes(t *testing.T) {
 }
 
 func TestEndToEndOverFakeSSH(t *testing.T) {
-	f := &remotetest.FakeSSH{Host: hosttest.New(), Users: map[string]bool{"root": true}, Installed: map[string]bool{}}
+	f := &remotetest.FakeSSH{Host: trellistest.New(), Users: map[string]bool{"root": true}, Installed: map[string]bool{}}
 	s := &remote.SSH{Exec: f}
 	ctx := context.Background()
 	b := remotetest.Binary(t)
@@ -52,7 +52,7 @@ func TestEndToEndOverFakeSSH(t *testing.T) {
 		t.Errorf("setup calls = %q", f.Calls)
 	}
 
-	m := manifest.New("n", nil)
+	m := manifest.New("n")
 	_ = m.Add(manifest.NewRootFile("/etc/motd", "hi\n", 0o644))
 	m.Finalize()
 
@@ -93,15 +93,16 @@ func TestEndToEndOverFakeSSH(t *testing.T) {
 }
 
 func TestAgentErrorsPropagate(t *testing.T) {
-	f := &remotetest.FakeSSH{Host: hosttest.New(), Users: map[string]bool{"root": true}, Installed: map[string]bool{}}
+	f := &remotetest.FakeSSH{Host: trellistest.New(), Users: map[string]bool{"root": true}, Installed: map[string]bool{}}
 	s := &remote.SSH{Exec: f}
-	m := manifest.New("n", nil)
+	m := manifest.New("n")
 	_ = m.Add(manifest.NewRootFile("/etc/motd", "hi\n", 0o644))
 	m.Finalize()
 	err := s.Call(context.Background(), remote.Target{Host: "h", User: "root"}, remotetest.Binary(t),
 		agent.Request{Mode: agent.ModeApply, Manifest: m, Expect: "stale"}, func(agent.Message) {})
-	if err == nil || !strings.Contains(err.Error(), "changed since the plan was reviewed") {
-		t.Fatalf("expected agent error, got %v", err)
+	var we *agent.WireError
+	if !errors.As(err, &we) || we.Code != agent.CodePlanChanged {
+		t.Fatalf("expected agent plan_changed error, got %v", err)
 	}
 }
 
@@ -113,7 +114,7 @@ func TestEmbeddedAgentUploadsCompressed(t *testing.T) {
 	if !b.Gzipped || len(b.SHA256) != 64 {
 		t.Fatalf("embedded binary = %s gzipped=%v sha=%q", b.Source, b.Gzipped, b.SHA256)
 	}
-	f := &remotetest.FakeSSH{Host: hosttest.New(), Users: map[string]bool{"admin": true}, Installed: map[string]bool{}}
+	f := &remotetest.FakeSSH{Host: trellistest.New(), Users: map[string]bool{"admin": true}, Installed: map[string]bool{}}
 	s := &remote.SSH{Exec: f}
 	tgt := remote.Target{Host: "h", User: "admin"}
 	if err := s.EnsureAgent(context.Background(), tgt, b); err != nil {
@@ -135,7 +136,7 @@ func TestExplicitAgentOverridesEmbedded(t *testing.T) {
 // refused up front, and a failed login says how to get in.
 func TestConnectErrors(t *testing.T) {
 	ctx := context.Background()
-	f := &remotetest.FakeSSH{Host: hosttest.New(), Users: map[string]bool{"ubuntu": true}, Installed: map[string]bool{}, PasswordSudo: true}
+	f := &remotetest.FakeSSH{Host: trellistest.New(), Users: map[string]bool{"ubuntu": true}, Installed: map[string]bool{}, PasswordSudo: true}
 	s := &remote.SSH{Exec: f}
 	tgt, err := s.Connect(ctx, "h", 22, "ubuntu")
 	if err != nil {

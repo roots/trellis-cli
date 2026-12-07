@@ -6,7 +6,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/roots/trellis-cli/v2/internal/app"
-	"github.com/roots/trellis-cli/v2/internal/release"
 )
 
 func newExec(f *app.Factory) *cobra.Command {
@@ -42,7 +41,7 @@ one. Everything after -- is the command.`,
 			}
 			t := ep.Target
 			t.RunAs = "web"
-			dir := path.Join(release.Root, s.Name, "current")
+			dir := path.Join("/srv/www", s.Name, "current")
 			return passExit(ep.SSH.Interactive(cmd.Context(), t, dir, command, tty(f), f.IO.In, f.IO.Out, f.IO.ErrOut))
 		},
 	}

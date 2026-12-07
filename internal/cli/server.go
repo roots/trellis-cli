@@ -8,7 +8,7 @@ import (
 
 	"github.com/roots/trellis-cli/v2/internal/app"
 	"github.com/roots/trellis-cli/v2/internal/config"
-	"github.com/roots/trellis-cli/v2/internal/engine"
+	"github.com/roots/trellis-cli/v2/internal/core/engine"
 	"github.com/roots/trellis-cli/v2/internal/ops"
 )
 
