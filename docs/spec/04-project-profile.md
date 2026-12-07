@@ -20,16 +20,14 @@ lockfile, and `overlay/v1` compiler.
 
 ```
 <project>/
-  config.yml                         top-level defaults, apps (optional), environments
-  lock.yml                           pinned apt snapshots/packages, tool SHA-256s
-  keys/                              public keys per person or CI identity (<name>.pub)
-  secrets/                           per-environment secrets (<env>.yml.age, or plaintext in dev)
-  files/                             base overlay files (compiled per overlay/v1)
-  roles/<role>/files/                role-scoped overlay files (optional, multi-host)
-  env/<env>/files/                   per-environment overlay files
-  env/<env>/hosts/<host>/files/      per-host overlay files (optional, multi-host)
-  ejected/                           explicitly taken-over built-in templates (optional)
-  known_hosts                        pinned SSH host keys for strict verification (CI)
+  config.yml               top-level defaults, apps (optional), environments
+  lock.yml                 pinned apt snapshots/packages, tool SHA-256s
+  keys/                    public keys per person or CI identity (<name>.pub)
+  secrets/                 per-environment secrets (<env>.yml.age, or plaintext in dev)
+  files/                   base overlay files (compiled per overlay/v1)
+  env/<env>/files/         per-environment overlay files
+  ejected/                 explicitly taken-over built-in templates (optional)
+  known_hosts              pinned SSH host keys for strict verification (CI)
 ```
 
 Layer 3 products MAY customize filenames and subdirectories (for example
@@ -56,10 +54,10 @@ Merge semantics:
 - Strict decoding: unknown keys MUST be rejected with line numbers before
   merging so typos fail offline.
 - No control flow in YAML: no conditionals, loops, or expression languages.
-  Variation comes only from environment overrides, role/host overlays, and
+  Variation comes only from environment overrides, file overlays, and
   templates.
 
-### Reference standalone schema (single-host or small multi-host)
+### Reference standalone schema
 
 ```yaml
 version: 1
@@ -93,12 +91,10 @@ apps:                             # optional (Layer 2)
     web:
       run: bin/api                # listens on $PORT
       port: 8080
-      strategy: blue-green        # blue-green | reload | restart
       health: /up
     workers:
       jobs:
         run: bin/worker
-        role: worker              # optional placement in multi-host envs
     jobs:
       cleanup:
         run: bin/api cleanup
@@ -109,20 +105,14 @@ apps:                             # optional (Layer 2)
       STRIPE_KEY: secret:apps.api.stripe_key
     deploy:
       build: GOOS=linux GOARCH=$TARGET_ARCH go build -o bin/api ./cmd/api
-      release: bin/api migrate    # runs once on primary host
+      release: bin/api migrate
 
 environments:
   development: {}
-
   staging:
-    host: 203.0.113.50            # single-host shorthand (all roles)
-
+    host: 203.0.113.50
   production:
-    hosts:                        # small multi-host topology
-      web-1:  { host: 203.0.113.10, private_ip: 10.0.1.10, roles: [web] }
-      web-2:  { host: 203.0.113.11, private_ip: 10.0.1.11, roles: [web] }
-      worker: { host: 203.0.113.12, private_ip: 10.0.1.12, roles: [worker] }
-      db-1:   { host: 203.0.113.20, private_ip: 10.0.1.20, roles: [db] }
+    host: 203.0.113.10
 ```
 
 Bare infrastructure projects omit `apps:` and use only `server:`, `access:`,
@@ -197,7 +187,7 @@ ejected: {}                       # optional upstream template hashes
 ### Overlay templates
 In the Go reference profile, overlay files ending in `.tmpl` are rendered with
 Go `text/template` and installed without the `.tmpl` suffix.
-- Template context exposes `.Env`, `.Host`, `.Server`, `.Hosts`, `.Apps` (and
+- Template context exposes `.Env`, `.Host`, `.Server`, `.Apps` (and
   `.App` for per-app paths), plus `{{ secret "dot.path" }}`.
 - Any template that calls `secret` MUST set `sensitive = true` on the resolved
   `overlay/v1` tuple, so `overlay/v1` assigns mode `0600` (or `0640` with the

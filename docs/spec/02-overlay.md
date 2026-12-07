@@ -9,7 +9,7 @@ Status: Draft (Normative).
 deterministic Debian/Ubuntu and `systemd` path rules.
 
 It also defines the Host Builder composition contract so opt-in OS modules
-(SSH, firewall, swap, journald, updates, mail) and higher layers (Layer 2 apps,
+(SSH, firewall, swap, journald, updates) and higher layers (Layer 2 apps,
 Layer 3 products) emit resources into a single `core/v1` Manifest without
 direct coupling.
 
@@ -25,9 +25,10 @@ implement it.
 A compiler resolves zero or more file layers in precedence order (lowest to
 highest):
 1. Base layer: `files/`
-2. Role layer (optional, for multi-host environments): `roles/<role>/files/`
-3. Environment layer: `env/<env>/files/`
-4. Host layer (optional, for multi-host environments): `env/<env>/hosts/<host>/files/`
+2. Environment layer: `env/<env>/files/`
+
+Additional layers (such as role or per-host overlays) MAY be inserted in the
+same precedence chain by higher-level topologies.
 
 When a higher-precedence layer provides a file targeting the same destination
 path `dest` as a lower layer, the higher layer replaces the lower layer's file.
@@ -223,7 +224,6 @@ primitives above:
 - `journald`: `/etc/systemd/journald.conf.d/50-<ns>.conf`.
 - `updates`: `unattended-upgrades` configured with all registered `Repo`
   origins.
-- `mail`: `msmtp` SMTP relay.
 
 Layer 1 MAY also register two optional `core/v1` Agent extension modes (both
 root, acquiring all exclusive locks):

@@ -19,7 +19,7 @@ only the layers they require.
 |---|---|---|---|---|
 | [01-core.md](01-core.md) | Layer 0 | `core/v1` | Normative | Host convergence: Manifest IR, 5 core primitives, single-pass Provider contract, 6-phase lifecycle, generations, locks, NDJSON Agent protocol (`plan`, `apply`, `status`) |
 | [02-overlay.md](02-overlay.md) | Layer 1a | `overlay/v1` | Normative | Ordered file overlays, denied prefixes, Debian/Ubuntu and `systemd` path rules, Host Builder composition contract |
-| [03-apps.md](03-apps.md) | Layer 2 | `apps/v1` | Normative | App layout and `systemd` sandbox, multi-process apps, small multi-host topologies, atomic `release/deploy` and `release/rollback` (`reload`, `restart`, `blue-green`), runtime-agnostic capabilities, standard providers (`acme`, `mariadb`, `postgres`) |
+| [03-apps.md](03-apps.md) | Layer 2 | `apps/v1` | Normative | Single-host app layout and `systemd` sandbox, multi-process apps, atomic `release/deploy` and `release/rollback` (`reload`, `restart`, health rollback), runtime-agnostic capabilities; non-normative reference providers and post-v1 extensions in appendices |
 | [04-project-profile.md](04-project-profile.md) | Layer 1b | `profile/v1` | Non-normative | Reference authoring format: YAML merge rules, `keys/`, age `secrets/`, lockfile, templates, local dev VM, CLI conventions |
 
 Dependencies point downward only:
