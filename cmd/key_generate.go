@@ -24,6 +24,7 @@ const (
 	sshKeySecret        = "TRELLIS_DEPLOY_SSH_PRIVATE_KEY"
 	sshKnownHostsSecret = "TRELLIS_DEPLOY_SSH_KNOWN_HOSTS"
 	deployKeyName       = "Trellis deploy"
+	defaultKeyType      = "ed25519"
 )
 
 func NewKeyGenerateCommand(ui cli.Ui, trellis *trellis.Trellis) *KeyGenerateCommand {
@@ -36,6 +37,7 @@ type KeyGenerateCommand struct {
 	UI           cli.Ui
 	Trellis      *trellis.Trellis
 	flags        *flag.FlagSet
+	keyType      string
 	knownHosts   string
 	name         string
 	noGithub     bool
@@ -50,7 +52,8 @@ func (c *KeyGenerateCommand) init() {
 	c.flags.Usage = func() { c.UI.Info(c.Help()) }
 	c.flags.BoolVar(&c.noGithub, "no-github", false, "Skips creating a GitHub secret and deploy key")
 	c.flags.BoolVar(&c.noProvision, "no-provision", false, "Skips provisioning the environment after key is generated")
-	c.flags.StringVar(&c.name, "name", "", "Name of SSH key (Default: trellis_<site_name>_ed25519).")
+	c.flags.StringVar(&c.name, "name", "", "Base name of SSH key, the type is appended (Default: trellis_<site_name>).")
+	c.flags.StringVar(&c.keyType, "type", defaultKeyType, "Type of SSH key: ed25519 (default), ecdsa (384-bit) or rsa (4096-bit)")
 	c.flags.StringVar(&c.knownHosts, "known-hosts", "", "Comma-separated list of SSH known hosts (optional)")
 	c.flags.StringVar(&c.path, "path", "", "Path of private key (Default: $HOME/.ssh)")
 	c.flags.StringVar(&c.provisionEnv, "provision", "", "Environment to provision after key is generated")
@@ -74,6 +77,12 @@ func (c *KeyGenerateCommand) Run(args []string) int {
 	if commandArgumentErr != nil {
 		c.UI.Error(commandArgumentErr.Error())
 		c.UI.Output(c.Help())
+		return 1
+	}
+
+	keyType, err := lookupSSHKeyType(c.keyType)
+	if err != nil {
+		c.UI.Error(err.Error())
 		return 1
 	}
 
@@ -108,7 +117,7 @@ func (c *KeyGenerateCommand) Run(args []string) int {
 		c.name = fmt.Sprintf("trellis_%s", strings.ReplaceAll(siteName, ".", "_"))
 	}
 
-	c.name = fmt.Sprintf("%s_ed25519", c.name)
+	c.name = fmt.Sprintf("%s_%s", c.name, keyType.name)
 	publicKeyName := fmt.Sprintf("%s.pub", c.name)
 
 	if c.path == "" {
@@ -133,14 +142,14 @@ func (c *KeyGenerateCommand) Run(args []string) int {
 		return 1
 	}
 
-	if err := generateKey(deployKeyName, keyPath); err != nil {
+	if err := generateKey(deployKeyName, keyPath, keyType); err != nil {
 		c.UI.Error(err.Error())
 		return 1
 	}
 
 	c.UI.Info(fmt.Sprintf("%s Generated SSH key [%s]", color.GreenString("[✓]"), keyPath))
 
-	err := os.Rename(publicKeyPath, trellisPublicKeyPath)
+	err = os.Rename(publicKeyPath, trellisPublicKeyPath)
 
 	if err != nil {
 		c.UI.Error("Error: could not move public key")
@@ -247,7 +256,7 @@ func (c *KeyGenerateCommand) Help() string {
 	helpText := `
 Usage: trellis key generate
 
-Generates an SSH key (using Ed25519 algorithm) for Trellis deploys with GitHub integration.
+Generates an ed25519 SSH key by default (see --type) for Trellis deploys with GitHub integration.
 
 * public key is created in 'trellis/public_keys' and added as a GitHub Deploy Key
 * private key is created in '$HOME/.ssh' and added as a GitHub Secret (so its accessible within GitHub Actions)
@@ -262,9 +271,13 @@ To skip the GitHub specific parts, use the --no-github option:
 
   $ trellis key generate --no-github
 
-Specify a custom key name:
+Specify a custom key name (the type is appended, so this creates my_key_ed25519):
 
   $ trellis key generate --name "my_key"
+
+Generate an RSA key instead of the default type:
+
+  $ trellis key generate --type rsa
 
 Generate private key in a specific path:
 
@@ -280,11 +293,12 @@ To skip provisioning, use the --no-provision option:
 
 Options:
       --known-hosts    Comma-separated list of SSH known hosts (optional)
-      --name           Name of SSH key (Default: trellis_<site_name>_ed25519)
+      --name           Base name of SSH key, the type is appended (Default: trellis_<site_name>)
       --no-github      Skips creating a GitHub secret and deploy key
       --path           Path for private key (Default: $HOME/.ssh)
       --[no-]provision Name of environment to provision after key is generated
       --repo           Repository to add the GitHub secret and deploy key to (Format: OWNER/REPO)
+      --type           Type of SSH key: ed25519 (default), ecdsa (384-bit) or rsa (4096-bit)
   -h, --help           show this help
 `
 
@@ -309,6 +323,7 @@ func (c *KeyGenerateCommand) AutocompleteFlags() complete.Flags {
 		"--path":        complete.PredictDirs(""),
 		"--provision":   complete.PredictSet(environmentNames...),
 		"--repo":        complete.PredictNothing,
+		"--type":        complete.PredictSet(sshKeyTypeNames()...),
 	}
 }
 
@@ -320,8 +335,9 @@ func githubCLI(args ...string) error {
 	return ghCmd.Run()
 }
 
-func generateKey(name string, path string) error {
-	keygenArgs := []string{"-t", "ed25519", "-C", name, "-f", path, "-P", ""}
+func generateKey(name string, path string, keyType sshKeyType) error {
+	keygenArgs := append([]string{}, keyType.args...)
+	keygenArgs = append(keygenArgs, "-C", name, "-f", path, "-P", "")
 	sshKeygen := command.Cmd("ssh-keygen", keygenArgs)
 	sshKeygen.Stdout = io.Discard
 	sshKeygen.Stderr = os.Stderr
@@ -455,4 +471,39 @@ func setSshKnownHostsSecret(sshKnownHostsSecret string, knownHosts string, repo 
 	}
 
 	return nil
+}
+
+type sshKeyType struct {
+	name string
+	args []string
+}
+
+var sshKeyTypes = []sshKeyType{
+	{name: "ed25519", args: []string{"-t", "ed25519"}},
+	{name: "ecdsa", args: []string{"-t", "ecdsa", "-b", "384"}},
+	{name: "rsa", args: []string{"-t", "rsa", "-b", "4096"}},
+}
+
+func sshKeyTypeNames() []string {
+	names := make([]string, 0, len(sshKeyTypes))
+	for _, keyType := range sshKeyTypes {
+		names = append(names, keyType.name)
+	}
+
+	return names
+}
+
+func lookupSSHKeyType(name string) (sshKeyType, error) {
+	normalizedName := strings.ToLower(strings.TrimSpace(name))
+	if normalizedName == "" {
+		normalizedName = defaultKeyType
+	}
+
+	for _, keyType := range sshKeyTypes {
+		if keyType.name == normalizedName {
+			return keyType, nil
+		}
+	}
+
+	return sshKeyType{}, fmt.Errorf("Error: invalid key type %q. Valid types: %s", name, strings.Join(sshKeyTypeNames(), ", "))
 }
