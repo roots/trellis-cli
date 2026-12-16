@@ -25,6 +25,9 @@ func healthyFacts() *hostFacts {
 		UUSetting:       "1",
 		UUTimer:         "enabled",
 		UURan:           testNow.Add(-6 * time.Hour),
+		SSHVersion:      "1:10.6p2-1ubuntu2",
+		SSHKex:          []string{"mlkem768x25519-sha256", "curve25519-sha256"},
+		SSHHostKeys:     []string{"rsa-sha2-512", "ssh-mldsa44-ed25519", "ssh-ed25519"},
 		PHPFPM:          map[string]string{"8.3": "active"},
 		Packages: map[string]*aptPackage{
 			"nginx":          {Installed: "1.31.9-1~noble", Candidate: "1.31.9-1~noble", Cmp: "eq", Origin: "https://nginx.org/packages/mainline/ubuntu noble/nginx"},
@@ -102,6 +105,7 @@ func TestEvaluateFixtures(t *testing.T) {
 			want: map[string]Status{
 				"ubuntu-release": StatusOK, "nginx": StatusFail, "php": StatusFail, "mariadb": StatusFail,
 				"reboot": StatusOK, "unattended-upgrades": StatusInfo,
+				"ssh-key-exchange": StatusWarn, "ssh-host-key": StatusInfo,
 			},
 			upgrades: services,
 		},
@@ -111,6 +115,7 @@ func TestEvaluateFixtures(t *testing.T) {
 			want: map[string]Status{
 				"ubuntu-release": StatusOK, "nginx": StatusSkip, "php": StatusSkip, "mariadb": StatusSkip,
 				"reboot": StatusOK, "unattended-upgrades": StatusUnknown,
+				"ssh-key-exchange": StatusOK, "ssh-host-key": StatusInfo,
 			},
 		},
 	}
