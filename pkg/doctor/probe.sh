@@ -117,6 +117,21 @@ kv uu.setting "$UU"
 kv uu.timer "$(systemctl is-enabled apt-daily-upgrade.timer 2>/dev/null)"
 kv uu.stamp "$(mtime /var/lib/apt/periodic/unattended-upgrades-stamp)"
 
+# What sshd offers, from the algorithm lists it sends before authentication
+# (reading its config needs root). No host key is trusted, so ssh disconnects
+# without trying to log in.
+kv ssh.version "$(dpkg-query -W -f '${Version}' openssh-server 2>/dev/null)"
+# shellcheck disable=SC2086
+set -- $SSH_CONNECTION
+sshd_offer=$(timeout 10 ssh -F /dev/null -vv -p "${4:-22}" \
+  -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes \
+  -o UserKnownHostsFile=/dev/null -o GlobalKnownHostsFile=/dev/null \
+  "${3:-127.0.0.1}" true </dev/null 2>&1 | tr -d '\r' | sed -n '/peer server KEXINIT proposal/,$p')
+kv ssh.kex "$(printf '%s\n' "$sshd_offer" | sed -n 's/^debug2: KEX algorithms: //p' | head -n 1)"
+kv ssh.host_keys "$(printf '%s\n' "$sshd_offer" | sed -n 's/^debug2: host key algorithms: //p' | head -n 1)"
+kv ssh.supported_kex "$(ssh -Q kex 2>/dev/null | paste -sd, -)"
+kv ssh.supported_keys "$(ssh -Q key 2>/dev/null | paste -sd, -)"
+
 held=$(apt-mark showhold 2>/dev/null)
 
 php_packages=

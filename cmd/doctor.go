@@ -109,6 +109,9 @@ func (c *DoctorCommand) Run(args []string) int {
 	report := &doctor.Report{
 		Local: []doctor.Result{doctor.TrellisRelease(c.Trellis.Version(), app_paths.CacheDir(), c.offline)},
 	}
+	if r, ok := doctor.PublicKeys(filepath.Join(c.Trellis.Path, "public_keys")); ok {
+		report.Local = append(report.Local, r)
+	}
 
 	if len(envs) > 0 {
 		defer c.writePlaybook()()
@@ -353,6 +356,10 @@ On each server, it compares the installed Nginx, PHP-FPM and MariaDB with
 what's available from their apt sources and php.net, and checks for a
 required reboot, unattended-upgrades and the Ubuntu release's support window.
 It also checks whether the project's Trellis is on the latest release.
+
+For post-quantum cryptography, it checks whether each server's sshd offers
+post-quantum key exchange and an ML-DSA host key, and what type of keys are in
+the project's public_keys. It doesn't check HTTPS.
 
 It connects the same way 'trellis provision' does. Without --fix, it never
 uses sudo and changes nothing on your servers. It doesn't check WordPress

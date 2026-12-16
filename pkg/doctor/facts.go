@@ -65,6 +65,16 @@ type hostFacts struct {
 	UUTimer     string // systemctl is-enabled apt-daily-upgrade.timer
 	UURan       time.Time
 
+	SSHVersion string // dpkg version of openssh-server
+	// SSHKex and SSHHostKeys are the algorithms sshd offers; empty if
+	// unknown.
+	SSHKex      []string
+	SSHHostKeys []string
+	// SSHSupportedKex and SSHSupportedKeys are the algorithms the server's
+	// OpenSSH supports, whether or not sshd offers them.
+	SSHSupportedKex  []string
+	SSHSupportedKeys []string
+
 	// PHPFPM maps installed PHP-FPM branches (e.g. "8.3") to their systemd
 	// state ("active", "inactive", ...).
 	PHPFPM map[string]string
@@ -125,9 +135,15 @@ func newFacts(v map[string]string) *hostFacts {
 		UUSetting:       v["uu.setting"],
 		UUTimer:         v["uu.timer"],
 		UURan:           unixTime(v["uu.stamp"]),
+		SSHVersion:      v["ssh.version"],
 		PHPFPM:          map[string]string{},
 		Packages:        map[string]*aptPackage{},
 	}
+
+	f.SSHKex = splitList(v["ssh.kex"])
+	f.SSHHostKeys = splitList(v["ssh.host_keys"])
+	f.SSHSupportedKex = splitList(v["ssh.supported_kex"])
+	f.SSHSupportedKeys = splitList(v["ssh.supported_keys"])
 
 	if f.Now.IsZero() {
 		f.Now = time.Now()
@@ -215,6 +231,10 @@ func unixTime(s string) time.Time {
 		return time.Time{}
 	}
 	return time.Unix(secs, 0)
+}
+
+func splitList(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' })
 }
 
 func noneToEmpty(s string) string {
