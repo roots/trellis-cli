@@ -15,6 +15,7 @@ import (
 	"github.com/manifoldco/promptui"
 	"github.com/posener/complete"
 	"github.com/roots/trellis-cli/digitalocean"
+	"github.com/roots/trellis-cli/pkg/server"
 	"github.com/roots/trellis-cli/trellis"
 	"golang.org/x/crypto/ssh"
 )
@@ -44,7 +45,7 @@ func (c *DropletCreateCommand) init() {
 	c.flags.Usage = func() { c.UI.Info(c.Help()) }
 	c.flags.StringVar(&c.sshKey, "ssh-key", "", "Path to SSH public key to automatically add to new server")
 	c.flags.StringVar(&c.region, "region", "", "Region to create the server in")
-	c.flags.StringVar(&c.image, "image", "ubuntu-20-04-x64", "Server image")
+	c.flags.StringVar(&c.image, "image", server.DefaultImage(server.ProviderDigitalOcean), "Server image")
 	c.flags.StringVar(&c.size, "size", "", "Server size/type to create")
 	c.flags.BoolVar(&c.skipProvision, "skip-provision", false, "Create the server but skip provisioning")
 }
@@ -203,7 +204,7 @@ Create a 1gb server in the nyc3 region:
 
 Create a 1gb server with a specific Ubuntu image:
 
-  $ trellis droplet create --region=nyc3 --image=ubuntu-18-04-x64 --size=s-1vcpu-1gb production
+  $ trellis droplet create --region=nyc3 --image=ubuntu-24-04-x64 --size=s-1vcpu-1gb production
 
 Create a server but skip provisioning:
 
@@ -214,7 +215,7 @@ Arguments:
 
 Options:
       --region          Region to create the server in
-      --image           (default: ubuntu-20-04-x64) Server image (ie: Linux distribution)
+      --image           (default: ubuntu-26-04-x64) Server image (ie: Linux distribution)
       --size            Server size/type
       --skip-provision  Skip provision after server is created
       --ssh-key         (default: ~/.ssh/id_rsa.pub or ~/.ssh/id_ed25519.pub) path to SSH public key to be added on the server
