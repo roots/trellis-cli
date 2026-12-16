@@ -98,6 +98,7 @@ func TestPublicKeys(t *testing.T) {
 		{"mixed", map[string]string{"a.pub": mldsa + "\n# comment\n" + ed25519}, StatusInfo, "1 of 2 keys in public_keys are post-quantum"},
 		{"rsa", map[string]string{"a.pub": rsaPublicKey(t, 3072)}, StatusInfo, "ssh-rsa (3072-bit)"},
 		{"weak", map[string]string{"a.pub": ed25519, "b.pub": rsaPublicKey(t, 2048)}, StatusWarn, "b.pub: ssh-rsa (2048-bit) is weak"},
+		{"dsa", map[string]string{"a.pub": "ssh-dss AAAA old\n"}, StatusWarn, "a.pub: ssh-dss is weak"},
 		{"unknown", map[string]string{"a.pub": "nonsense\n"}, StatusUnknown, "a.pub: unknown key type"},
 	}
 

@@ -140,8 +140,12 @@ func PublicKeys(dir string) (Result, bool) {
 // keys are recognized by name, since x/crypto/ssh can't parse them in builds
 // with Go older than 1.27.
 func describeKey(line string) (keyType string, weak bool) {
-	if algo, _, _ := strings.Cut(line, " "); isPQKey(algo) {
+	// DSA is too, since x/crypto/ssh no longer supports it.
+	switch algo, _, _ := strings.Cut(line, " "); {
+	case isPQKey(algo):
 		return algo, false
+	case algo == "ssh-dss":
+		return algo, true
 	}
 
 	key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(line))
@@ -150,10 +154,6 @@ func describeKey(line string) (keyType string, weak bool) {
 	}
 
 	keyType = key.Type()
-	if keyType == ssh.InsecureKeyAlgoDSA {
-		return keyType, true
-	}
-
 	if k, ok := key.(ssh.CryptoPublicKey); ok {
 		if pub, ok := k.CryptoPublicKey().(*rsa.PublicKey); ok {
 			bits := pub.N.BitLen()
