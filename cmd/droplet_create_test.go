@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/cli"
+	"github.com/roots/trellis-cli/pkg/server"
 	"github.com/roots/trellis-cli/trellis"
 )
 
@@ -66,5 +67,19 @@ func TestDropletCreateRunValidations(t *testing.T) {
 				t.Errorf("expected output %q to contain %q", combined, tc.out)
 			}
 		})
+	}
+}
+
+func TestDropletCreateDefaultImage(t *testing.T) {
+	dropletCreateCommand := NewDropletCreateCommand(cli.NewMockUi(), trellis.NewMockTrellis(true))
+
+	expected := server.DefaultImage(server.ProviderDigitalOcean)
+
+	if dropletCreateCommand.image != expected {
+		t.Errorf("expected default image %q to be %q", dropletCreateCommand.image, expected)
+	}
+
+	if !strings.Contains(dropletCreateCommand.Help(), "(default: "+expected+")") {
+		t.Errorf("expected help to document the default image %q", expected)
 	}
 }
