@@ -297,12 +297,12 @@ go build
 # Run tests (without integration tests)
 go test -v -short ./...
 
-# (Optional) Build the docker image for testing (requires `docker`)
-make docker
-# Alternatively, do not use cache when building the doccker image (requires `docker`)
-make docker-no-cache
+# Set up the latest Trellis release for the integration tests (requires Python 3)
+make test-setup
+# Alternatively, use another Trellis tag or branch
+make test-setup TRELLIS_VERSION=master
 
-# Run all tests (requires `docker`)
+# Run all tests
 make test
 ```
 
@@ -344,22 +344,6 @@ gh secret set GORELEASER_GITHUB_ACCESS_TOKEN -R roots/trellis-cli
   git push -f origin vX.Y.Z
   ```
 - Action versions in the workflow must be tags that exist. For example, `sigstore/cosign-installer` only publishes full versions (`@v4.1.2`), not a major tag like `@v4`.
-
-## Releasing Docker Images
-
-*This section only intended for the maintainers*
-
-```bash
-make docker-no-cache
-
-# docker tag rootsdev/trellis-cli-dev:latest rootsdev/trellis-cli-dev:YYYY.MM.DD.N
-# where N is a sequential integer, starting from 1.
-docker tag rootsdev/trellis-cli-dev:latest rootsdev/trellis-cli-dev:2019.08.12.1
-
-# docker push rootsdev/trellis-cli-dev:YYYY.MM.DD.N
-docker push rootsdev/trellis-cli-dev:2019.08.12.1
-docker push rootsdev/trellis-cli-dev:latest
-```
 
 ## Community
 

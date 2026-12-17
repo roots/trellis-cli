@@ -104,30 +104,17 @@ jobs:
 
   integration-test:
     runs-on: ubuntu-latest
-    container:
-      image: rootsdev/trellis-cli-dev
     steps:
-      - run: go version
-      - run: ansible --version
-      - name: Trellis version
-        run: git log -1 --format="%h %s %aD"
-        working-directory: /test/dummy/trellis
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: 'go.mod'
-      - uses: actions/cache@v6
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-
+      - name: Set up the latest Trellis release
+        run: make test-setup
       - name: Tests
-        run: make test RUN=
+        run: make test
       - name: Store artifacts
         uses: actions/upload-artifact@v7
         with:
           name: trellis-cli
-          path: /test/trellis-cli
+          path: tmp/integration/trellis

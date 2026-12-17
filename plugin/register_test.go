@@ -42,7 +42,8 @@ func TestIntegrationPluginCommand(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	_ = file.Close()
-	err = os.Chmod(file.Name(), 0111)
+	// Only root can run a script it can't read.
+	err = os.Chmod(file.Name(), 0755)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
