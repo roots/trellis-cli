@@ -21,6 +21,7 @@ var version = "canary"
 var updaterRepo = ""
 var deprecatedCommands = []string{
 	"droplet",
+	"xdebug-tunnel",
 }
 
 func main() {
@@ -218,7 +219,7 @@ func main() {
 		"xdebug-tunnel": func() (cli.Command, error) {
 			return &cmd.NamespaceCommand{
 				HelpText:     "Usage: trellis xdebug-tunnel <subcommand> [<args>]",
-				SynopsisText: "Commands for Xdebug tunnel",
+				SynopsisText: "Commands for Xdebug tunnel (deprecated: Xdebug was removed from Trellis)",
 			}, nil
 		},
 		"xdebug-tunnel open": func() (cli.Command, error) {

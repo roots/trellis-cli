@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"flag"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/hashicorp/cli"
@@ -30,9 +32,30 @@ func (c *XdebugTunnelOpenCommand) init() {
 	c.flags.BoolVar(&c.verbose, "verbose", false, "Enable Ansible's verbose mode")
 }
 
+func warnXdebugTunnelDeprecated(ui cli.Ui) {
+	ui.Warn("DEPRECATED: 'trellis xdebug-tunnel' is deprecated. Xdebug was removed from Trellis.")
+	ui.Warn("This command will be removed in a future version.\n")
+}
+
+func checkXdebugTunnelPlaybook(ui cli.Ui, t *trellis.Trellis) bool {
+	if _, err := os.Stat(filepath.Join(t.Path, "xdebug-tunnel.yml")); err != nil {
+		ui.Error("Error: xdebug-tunnel.yml not found. This Trellis version doesn't include Xdebug.")
+		ui.Error("See https://roots.io/trellis/docs/debugging-php/")
+		return false
+	}
+
+	return true
+}
+
 func (c *XdebugTunnelOpenCommand) Run(args []string) int {
+	warnXdebugTunnelDeprecated(c.UI)
+
 	if err := c.Trellis.LoadProject(); err != nil {
 		c.UI.Error(err.Error())
+		return 1
+	}
+
+	if !checkXdebugTunnelPlaybook(c.UI, c.Trellis) {
 		return 1
 	}
 
@@ -84,7 +107,10 @@ Usage: trellis xdebug-tunnel open [options] HOST
 
 Opens a remote SSH tunnel to allow remote Xdebug connections.
 
-Documentation: https://roots.io/trellis/docs/debugging-php/#using-xdebug-in-production
+Deprecated: Xdebug was removed from Trellis. This command only works with
+Trellis versions that include xdebug-tunnel.yml.
+
+Documentation: https://roots.io/trellis/docs/debugging-php/
 
 Open Xdebug tunnel on host 1.2.3.4:
 
