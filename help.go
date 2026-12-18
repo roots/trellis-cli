@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -21,10 +22,8 @@ func deprecatedCommandHelpFunc(commandNames []string, f cli.HelpFunc) cli.HelpFu
 		filteredCommands := make(map[string]cli.CommandFactory)
 
 		for key, command := range commands {
-			for _, deprecatedKey := range commandNames {
-				if key != deprecatedKey {
-					filteredCommands[key] = command
-				}
+			if !slices.Contains(commandNames, key) {
+				filteredCommands[key] = command
 			}
 		}
 

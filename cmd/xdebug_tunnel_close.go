@@ -31,8 +31,14 @@ func (c *XdebugTunnelCloseCommand) init() {
 }
 
 func (c *XdebugTunnelCloseCommand) Run(args []string) int {
+	warnXdebugTunnelDeprecated(c.UI)
+
 	if err := c.Trellis.LoadProject(); err != nil {
 		c.UI.Error(err.Error())
+		return 1
+	}
+
+	if !checkXdebugTunnelPlaybook(c.UI, c.Trellis) {
 		return 1
 	}
 
@@ -83,7 +89,10 @@ Usage: trellis xdebug-tunnel close [options] HOST
 
 Closes the remote Xdebug tunnel connection.
 
-Documentation: https://roots.io/trellis/docs/debugging-php/#using-xdebug-in-production
+Deprecated: Xdebug was removed from Trellis. This command only works with
+Trellis versions that include xdebug-tunnel.yml.
+
+Documentation: https://roots.io/trellis/docs/debugging-php/
 
 Close Xdebug tunnel on host 1.2.3.4:
 

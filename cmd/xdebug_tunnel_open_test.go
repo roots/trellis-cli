@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -10,6 +11,10 @@ import (
 
 func TestXdebugTunnelOpenRunValidations(t *testing.T) {
 	defer trellis.LoadFixtureProject(t)()
+
+	if err := os.WriteFile("xdebug-tunnel.yml", nil, 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	cases := []struct {
 		name            string
@@ -64,6 +69,10 @@ func TestXdebugTunnelOpenRunValidations(t *testing.T) {
 
 func TestXdebugTunnelOpenRun(t *testing.T) {
 	defer trellis.LoadFixtureProject(t)()
+
+	if err := os.WriteFile("xdebug-tunnel.yml", nil, 0644); err != nil {
+		t.Fatal(err)
+	}
 	trellis := trellis.NewTrellis()
 
 	cases := []struct {
@@ -103,6 +112,38 @@ func TestXdebugTunnelOpenRun(t *testing.T) {
 
 			if !strings.Contains(combined, tc.out) {
 				t.Errorf("expected output %q to contain %q", combined, tc.out)
+			}
+		})
+	}
+}
+
+func TestXdebugTunnelOpenRunMissingPlaybook(t *testing.T) {
+	for _, args := range [][]string{nil, {"1.2.3.4"}} {
+		t.Run("args:"+strings.Join(args, ","), func(t *testing.T) {
+			defer trellis.LoadFixtureProject(t)()
+			trellis := trellis.NewTrellis()
+
+			ui := cli.NewMockUi()
+			defer MockUiExec(t, ui)()
+
+			code := NewXdebugTunnelOpenCommand(ui, trellis).Run(args)
+
+			if code != 1 {
+				t.Errorf("expected code %d to be 1", code)
+			}
+
+			combined := ui.OutputWriter.String() + ui.ErrorWriter.String()
+
+			for _, out := range []string{"DEPRECATED: 'trellis xdebug-tunnel' is deprecated", "xdebug-tunnel.yml not found"} {
+				if !strings.Contains(combined, out) {
+					t.Errorf("expected output %q to contain %q", combined, out)
+				}
+			}
+
+			for _, out := range []string{"ansible-playbook", "missing arguments"} {
+				if strings.Contains(combined, out) {
+					t.Errorf("expected output %q not to contain %q", combined, out)
+				}
 			}
 		})
 	}
