@@ -28,7 +28,7 @@ func (p *Playbook) AddExtraVar(name string, value string) *Playbook {
 }
 
 func (p *Playbook) AddExtraVars(extraVars string) *Playbook {
-	p.args = append(p.args, fmt.Sprintf("-e %s", extraVars))
+	p.args = append(p.args, "-e", extraVars)
 	return p
 }
 
@@ -65,7 +65,7 @@ func (p *Playbook) CmdArgs() []string {
 	sort.Strings(keys)
 
 	for _, k := range keys {
-		args = append(args, fmt.Sprintf("-e %s=%s", k, p.ExtraVars[k]))
+		args = append(args, "-e", fmt.Sprintf("%s=%s", k, p.ExtraVars[k]))
 	}
 
 	return args

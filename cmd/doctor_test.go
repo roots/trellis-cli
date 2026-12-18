@@ -86,14 +86,24 @@ func playbookCalls(calls [][]string, prefix string) (matching [][]string, envs [
 	for _, call := range calls {
 		if len(call) > 1 && strings.HasPrefix(call[1], prefix) {
 			matching = append(matching, call)
-			for _, arg := range call {
-				if env, ok := strings.CutPrefix(arg, "-e env="); ok {
+			for _, extraVar := range extraVarArgs(call) {
+				if env, ok := strings.CutPrefix(extraVar, "env="); ok {
 					envs = append(envs, env)
 				}
 			}
 		}
 	}
 	return matching, envs
+}
+
+// extraVarArgs returns the values passed with -e in a recorded command.
+func extraVarArgs(call []string) (extraVars []string) {
+	for i := 0; i < len(call)-1; i++ {
+		if call[i] == "-e" {
+			extraVars = append(extraVars, call[i+1])
+		}
+	}
+	return extraVars
 }
 
 func TestDoctorArgumentValidations(t *testing.T) {
@@ -236,7 +246,7 @@ func TestDoctorRun(t *testing.T) {
 				t.Errorf("expected doctor to run on %v, got %v", tc.envs, envs)
 			}
 			for _, run := range runs {
-				if !slices.ContainsFunc(run, func(arg string) bool { return strings.HasPrefix(arg, "-e "+doctor.ProbeVar+"="+doctor.FilePrefix) }) {
+				if !slices.ContainsFunc(extraVarArgs(run), func(arg string) bool { return strings.HasPrefix(arg, doctor.ProbeVar+"="+doctor.FilePrefix) }) {
 					t.Errorf("expected the probe file as an extra var, got %v", run)
 				}
 			}
@@ -251,7 +261,7 @@ func TestDoctorRun(t *testing.T) {
 func TestDoctorFix(t *testing.T) {
 	outdated := readDoctorFixture(t, "playbook_ok.json")
 	unreachable := readDoctorFixture(t, "playbook_unreachable.json")
-	provisionCommand := []string{"ansible-playbook", "server.yml", "-e nginx_package_state=latest apt_package_state=latest mariadb_server_package_state=latest mariadb_client_package_state=latest", "--tags=nginx,php,mariadb", "-e env=production"}
+	provisionCommand := []string{"ansible-playbook", "server.yml", "-e", "nginx_package_state=latest apt_package_state=latest mariadb_server_package_state=latest mariadb_client_package_state=latest", "--tags=nginx,php,mariadb", "-e", "env=production"}
 
 	cases := []struct {
 		name          string

@@ -8,6 +8,7 @@ import (
 	"github.com/posener/complete"
 	"github.com/roots/trellis-cli/command"
 	"github.com/roots/trellis-cli/pkg/ansible"
+	"github.com/roots/trellis-cli/pkg/flags"
 	"github.com/roots/trellis-cli/trellis"
 )
 
@@ -20,7 +21,7 @@ func NewProvisionCommand(ui cli.Ui, trellis *trellis.Trellis) *ProvisionCommand 
 type ProvisionCommand struct {
 	UI        cli.Ui
 	flags     *flag.FlagSet
-	extraVars string
+	extraVars flags.StringSliceVar
 	tags      string
 	skipTags  string
 	Trellis   *trellis.Trellis
@@ -30,7 +31,7 @@ type ProvisionCommand struct {
 func (c *ProvisionCommand) init() {
 	c.flags = flag.NewFlagSet("", flag.ContinueOnError)
 	c.flags.Usage = func() { c.UI.Info(c.Help()) }
-	c.flags.StringVar(&c.extraVars, "extra-vars", "", "Additional variables which are passed through to Ansible as 'extra-vars'")
+	c.flags.Var(&c.extraVars, "extra-vars", "Additional variables which are passed through to Ansible as 'extra-vars'")
 	c.flags.StringVar(&c.tags, "tags", "", "only run roles and tasks tagged with these values")
 	c.flags.StringVar(&c.skipTags, "skip-tags", "", "skip roles and tasks tagged with these values")
 	c.flags.BoolVar(&c.verbose, "verbose", false, "Enable Ansible's verbose mode")
@@ -75,8 +76,8 @@ func (c *ProvisionCommand) Run(args []string) int {
 		Verbose: c.verbose,
 	}
 
-	if c.extraVars != "" {
-		playbook.AddExtraVars(c.extraVars)
+	for _, extraVars := range c.extraVars {
+		playbook.AddExtraVars(extraVars)
 	}
 
 	if c.tags != "" {
