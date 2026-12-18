@@ -112,6 +112,12 @@ func TestDeployRun(t *testing.T) {
 			0,
 		},
 		{
+			"with_multiple_extra_vars",
+			[]string{"-extra-vars", "k=v", "-extra-vars", `{"foo":"bar"}`, "production"},
+			`ansible-playbook deploy.yml -e k=v -e {"foo":"bar"} -e env=production -e site=example.com`,
+			0,
+		},
+		{
 			"with_branch",
 			[]string{"-branch", "feature-123", "production"},
 			"ansible-playbook deploy.yml -e branch=feature-123 -e env=production -e site=example.com",
