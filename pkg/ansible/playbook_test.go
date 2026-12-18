@@ -65,7 +65,7 @@ func TestPlaybookAddExtraVars(t *testing.T) {
 
 	playbook.SetName("server.yml")
 	playbook.AddArg("--tags", "users")
-	playbook.AddExtraVars("foo=bar")
+	playbook.AddExtraVars([]string{"foo=bar"})
 
 	args := playbook.CmdArgs()
 
@@ -123,9 +123,7 @@ func TestPlaybookAddExtraVarsFormats(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			playbook := Playbook{Name: "dev.yml"}
 
-			for _, extraVars := range tc.extraVars {
-				playbook.AddExtraVars(extraVars)
-			}
+			playbook.AddExtraVars(tc.extraVars)
 
 			args := playbook.CmdArgs()
 

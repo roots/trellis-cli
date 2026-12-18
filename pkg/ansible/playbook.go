@@ -27,8 +27,10 @@ func (p *Playbook) AddExtraVar(name string, value string) *Playbook {
 	return p
 }
 
-func (p *Playbook) AddExtraVars(extraVars string) *Playbook {
-	p.args = append(p.args, "-e", extraVars)
+func (p *Playbook) AddExtraVars(extraVars []string) *Playbook {
+	for _, extraVar := range extraVars {
+		p.args = append(p.args, "-e", extraVar)
+	}
 	return p
 }
 

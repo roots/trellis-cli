@@ -76,9 +76,7 @@ func (c *ProvisionCommand) Run(args []string) int {
 		Verbose: c.verbose,
 	}
 
-	for _, extraVars := range c.extraVars {
-		playbook.AddExtraVars(extraVars)
-	}
+	playbook.AddExtraVars(c.extraVars)
 
 	if c.tags != "" {
 		playbook.AddArg("--tags", c.tags)

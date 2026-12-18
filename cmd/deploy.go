@@ -106,9 +106,7 @@ func (c *DeployCommand) Run(args []string) int {
 		playbook.AddExtraVar("branch", c.branch)
 	}
 
-	for _, extraVars := range c.extraVars {
-		playbook.AddExtraVars(extraVars)
-	}
+	playbook.AddExtraVars(c.extraVars)
 
 	deploy := command.WithOptions(
 		command.WithUiOutput(c.UI),
