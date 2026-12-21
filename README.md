@@ -164,7 +164,6 @@ Supported commands so far:
 | `deploy` | Deploys a site to the specified environment |
 | `doctor` | Checks whether your servers are patched and up to date |
 | `dotenv` | Template .env files to local system |
-| `droplet` | Commands for DigitalOcean Droplets |
 | `exec` | Exec runs a command in the Trellis virtualenv |
 | `galaxy` | Commands for Ansible Galaxy |
 | `info` | Displays information about this Trellis project |
@@ -175,10 +174,10 @@ Supported commands so far:
 | `open` | Opens user-defined URLs (and more) which can act as shortcuts/bookmarks specific to your Trellis projects |
 | `provision` | Provisions the specified environment |
 | `rollback` | Rollsback the last deploy of the site on the specified environment |
+| `server` | Commands for cloud server management (DigitalOcean, Hetzner Cloud) |
 | `ssh` | Connects to host via SSH |
 | `valet` | Commands for Laravel Valet |
 | `vault` | Commands for Ansible Vault |
-| `xdebug-tunnel` | Commands for managing Xdebug tunnels |
 
 ### `doctor`
 
