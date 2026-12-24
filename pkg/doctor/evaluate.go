@@ -39,6 +39,8 @@ func evaluate(f *hostFacts, vars projectVars, offline bool) HostResult {
 	e.mariaDB()
 	e.reboot()
 	e.unattendedUpgrades()
+	e.sshKeyExchange()
+	e.sshHostKey()
 
 	return e.host
 }

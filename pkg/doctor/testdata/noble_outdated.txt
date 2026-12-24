@@ -35,4 +35,9 @@ pkg.php8.4-fpm.installed=8.4.18-2+ubuntu24.04.1+deb.sury.org+1
 pkg.php8.4-fpm.candidate=8.4.20-1+ubuntu24.04.1+deb.sury.org+1
 pkg.php8.4-fpm.origin=https://ppa.launchpadcontent.net/ondrej/php/ubuntu noble/main
 pkg.php8.4-fpm.cmp=lt
+ssh.version=1:9.6p1-3ubuntu13.20
+ssh.kex=curve25519-sha256@libssh.org,diffie-hellman-group-exchange-sha256,ext-info-s,kex-strict-s-v00@openssh.com
+ssh.host_keys=rsa-sha2-512,rsa-sha2-256,ssh-ed25519
+ssh.supported_kex=curve25519-sha256,curve25519-sha256@libssh.org,sntrup761x25519-sha512@openssh.com
+ssh.supported_keys=ssh-ed25519,ecdsa-sha2-nistp384,ssh-rsa
 doctor_end
