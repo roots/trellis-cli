@@ -8,6 +8,7 @@ import (
 	"github.com/posener/complete"
 	"github.com/roots/trellis-cli/command"
 	"github.com/roots/trellis-cli/pkg/ansible"
+	"github.com/roots/trellis-cli/pkg/flags"
 	"github.com/roots/trellis-cli/trellis"
 )
 
@@ -21,7 +22,7 @@ type DeployCommand struct {
 	UI        cli.Ui
 	flags     *flag.FlagSet
 	branch    string
-	extraVars string
+	extraVars flags.StringSliceVar
 	Trellis   *trellis.Trellis
 	verbose   bool
 }
@@ -30,7 +31,7 @@ func (c *DeployCommand) init() {
 	c.flags = flag.NewFlagSet("", flag.ContinueOnError)
 	c.flags.Usage = func() { c.UI.Info(c.Help()) }
 	c.flags.StringVar(&c.branch, "branch", "", "Optional git branch to deploy which overrides the branch set in your site config (default: master)")
-	c.flags.StringVar(&c.extraVars, "extra-vars", "", "Additional variables which are passed through to Ansible as 'extra-vars'")
+	c.flags.Var(&c.extraVars, "extra-vars", "Additional variables which are passed through to Ansible as 'extra-vars'")
 	c.flags.BoolVar(&c.verbose, "verbose", false, "Enable Ansible's verbose mode")
 }
 
@@ -105,9 +106,7 @@ func (c *DeployCommand) Run(args []string) int {
 		playbook.AddExtraVar("branch", c.branch)
 	}
 
-	if c.extraVars != "" {
-		playbook.AddExtraVars(c.extraVars)
-	}
+	playbook.AddExtraVars(c.extraVars)
 
 	deploy := command.WithOptions(
 		command.WithUiOutput(c.UI),

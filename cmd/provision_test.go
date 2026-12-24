@@ -118,6 +118,12 @@ func TestProvisionRun(t *testing.T) {
 			0,
 		},
 		{
+			"with_multiple_extra_vars",
+			[]string{"-extra-vars", "k=v", "-extra-vars", `{"foo":"bar"}`, "-extra-vars", "@vars.yml", "development"},
+			`ansible-playbook dev.yml -e k=v -e {"foo":"bar"} -e @vars.yml -e env=development`,
+			0,
+		},
+		{
 			"with_verbose",
 			[]string{"--verbose", "development"},
 			"ansible-playbook dev.yml -vvvv -e env=development",
