@@ -143,11 +143,7 @@ func (e *evaluator) pkgResult(s *Service, name string) (r Result, p *aptPackage,
 	case p.Cmp == "eq" && p.Origin == "":
 		r.Status, r.Message = StatusWarn, installed+" installed, but it isn't available from any of the server's apt sources, so it won't get updates"
 	case p.Cmp == "eq" && e.host.staleLists:
-		age := "age unknown"
-		if !e.f.AptUpdated.IsZero() {
-			age = "last updated " + humanDuration(e.since(e.f.AptUpdated)) + " ago"
-		}
-		r.Status, r.Message = StatusUnknown, fmt.Sprintf("%s (apt package lists %s; can't confirm it's the latest)", installed, age)
+		r.Status, r.Message = StatusUnknown, fmt.Sprintf("%s (apt package lists %s; can't confirm it's the latest)", installed, e.aptListsAge())
 		// The Trellis roles refresh the apt cache before installing, so the
 		// upgrade command picks up anything newer (or does nothing).
 		upgradable = true
@@ -356,6 +352,7 @@ func (e *evaluator) unattendedUpgrades() {
 	r := Result{ID: "unattended-upgrades", Title: "Unattended upgrades", Status: StatusWarn}
 	enabled := e.f.UUSetting != "" && e.f.UUSetting != "0"
 	const notApplied = "; Ubuntu security updates aren't applied automatically"
+	pendingInMessage := false
 
 	switch {
 	case !e.f.UUInstalled:
@@ -373,23 +370,44 @@ func (e *evaluator) unattendedUpgrades() {
 		r.Message = fmt.Sprintf("enabled, but last ran %s ago", humanDuration(e.since(e.f.UURan)))
 	case e.f.SecurityPending > 0 && (e.f.AptUpdated.IsZero() || !e.f.UURan.After(e.f.AptUpdated)):
 		// Updates published since the last run are applied on the next one.
-		r.Status = StatusInfo
+		r.Status, pendingInMessage = StatusInfo, true
 		r.Message = fmt.Sprintf("enabled · last ran %s ago · %d Ubuntu security %s pending for its next run", humanDuration(e.since(e.f.UURan)), e.f.SecurityPending, plural(e.f.SecurityPending, "update", "updates"))
 	case e.f.SecurityPending > 0:
+		pendingInMessage = true
 		r.Message = fmt.Sprintf("enabled, but %d Ubuntu security %s pending", e.f.SecurityPending, plural(e.f.SecurityPending, "update is", "updates are"))
 		r.Details = []string{"It ran after the last package list update but didn't apply them; check: sudo tail -n 50 /var/log/unattended-upgrades/unattended-upgrades.log"}
 		if e.f.SecurityApprox {
 			r.Details = append(r.Details, "Count from `apt list --upgradable` (approximate)")
 		}
+	case e.f.SecurityPending < 0:
+		r.Status = StatusUnknown
+		r.Message = fmt.Sprintf("enabled · last ran %s ago (couldn't check for pending Ubuntu security updates)", humanDuration(e.since(e.f.UURan)))
+	case e.host.staleLists:
+		// Nothing is pending, but only as of the last package list update.
+		r.Status = StatusUnknown
+		r.Message = fmt.Sprintf("enabled · last ran %s ago (apt package lists %s; can't confirm no Ubuntu security updates are pending)", humanDuration(e.since(e.f.UURan)), e.aptListsAge())
 	default:
 		r.Status = StatusOK
 		r.Message = fmt.Sprintf("enabled · last ran %s ago", humanDuration(e.since(e.f.UURan)))
-		if e.f.SecurityPending < 0 {
-			r.Message += " (pending security updates unknown)"
+	}
+
+	if e.f.SecurityPending > 0 && !pendingInMessage {
+		detail := fmt.Sprintf("%d Ubuntu security %s pending", e.f.SecurityPending, plural(e.f.SecurityPending, "update is", "updates are"))
+		if e.f.SecurityApprox {
+			detail += " (approximate, from `apt list --upgradable`)"
 		}
+		r.Details = append(r.Details, detail)
 	}
 
 	e.add(r)
+}
+
+// aptListsAge describes when the server's package lists were last updated.
+func (e *evaluator) aptListsAge() string {
+	if e.f.AptUpdated.IsZero() {
+		return "age unknown"
+	}
+	return "last updated " + humanDuration(e.since(e.f.AptUpdated)) + " ago"
 }
 
 func humanDuration(d time.Duration) string {

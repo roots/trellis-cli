@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -402,6 +403,78 @@ func TestEvaluate(t *testing.T) {
 			id:     "unattended-upgrades", status: StatusWarn, contains: "last ran 4 days ago",
 		},
 		{
+			name: "unattended-upgrades not installed with updates pending",
+			mutate: func(f *hostFacts) {
+				f.UUInstalled, f.SecurityPending = false, 40
+			},
+			id: "unattended-upgrades", status: StatusWarn, contains: "40 Ubuntu security updates are pending",
+		},
+		{
+			name: "unattended-upgrades disabled with updates pending",
+			mutate: func(f *hostFacts) {
+				f.UUSetting, f.SecurityPending = "0", 1
+			},
+			id: "unattended-upgrades", status: StatusWarn, contains: "1 Ubuntu security update is pending",
+		},
+		{
+			name: "unattended-upgrades disabled with approximate updates pending",
+			mutate: func(f *hostFacts) {
+				f.UUSetting, f.SecurityPending, f.SecurityApprox = "0", 40, true
+			},
+			id: "unattended-upgrades", status: StatusWarn, contains: "40 Ubuntu security updates are pending (approximate",
+		},
+		{
+			name: "unattended-upgrades disabled with pending updates unknown",
+			mutate: func(f *hostFacts) {
+				f.UUSetting, f.SecurityPending = "0", -1
+			},
+			id: "unattended-upgrades", status: StatusWarn, excludes: "pending",
+		},
+		{
+			name: "unattended-upgrades timer disabled with updates pending",
+			mutate: func(f *hostFacts) {
+				f.UUTimer, f.SecurityPending = "disabled", 40
+			},
+			id: "unattended-upgrades", status: StatusWarn, contains: "40 Ubuntu security updates are pending",
+		},
+		{
+			name: "unattended-upgrades never ran with updates pending",
+			mutate: func(f *hostFacts) {
+				f.UURan, f.SecurityPending = time.Time{}, 40
+			},
+			id: "unattended-upgrades", status: StatusUnknown, contains: "40 Ubuntu security updates are pending",
+		},
+		{
+			name: "unattended-upgrades stale with updates pending",
+			mutate: func(f *hostFacts) {
+				f.UURan, f.SecurityPending = testNow.AddDate(0, 0, -4), 40
+			},
+			id: "unattended-upgrades", status: StatusWarn, contains: "40 Ubuntu security updates are pending",
+		},
+		{
+			name:   "pending security updates unknown",
+			mutate: func(f *hostFacts) { f.SecurityPending = -1 },
+			id:     "unattended-upgrades", status: StatusUnknown, contains: "couldn't check for pending Ubuntu security updates",
+		},
+		{
+			name:   "no security updates pending but apt lists stale",
+			mutate: stale,
+			id:     "unattended-upgrades", status: StatusUnknown, contains: "apt package lists last updated 5 days ago", upgrades: services,
+		},
+		{
+			name:   "no security updates pending but apt lists age unknown",
+			mutate: func(f *hostFacts) { f.AptUpdated = time.Time{} },
+			id:     "unattended-upgrades", status: StatusUnknown, contains: "apt package lists age unknown", upgrades: services,
+		},
+		{
+			name: "security updates pending with stale apt lists",
+			mutate: func(f *hostFacts) {
+				stale(f)
+				f.SecurityPending = 3
+			},
+			id: "unattended-upgrades", status: StatusWarn, contains: "3 Ubuntu security updates are pending", upgrades: services,
+		},
+		{
 			name:   "security updates pending for the next run",
 			mutate: func(f *hostFacts) { f.SecurityPending = 3 },
 			id:     "unattended-upgrades", status: StatusInfo, contains: "3 Ubuntu security updates pending for its next run",
@@ -461,6 +534,11 @@ func TestEvaluate(t *testing.T) {
 			}
 			if tc.excludes != "" && strings.Contains(text, tc.excludes) {
 				t.Errorf("didn't expect %q in:\n%s", tc.excludes, text)
+			}
+			if tc.id == "unattended-upgrades" && f.SecurityPending > 0 {
+				if n := strings.Count(text, fmt.Sprintf("%d Ubuntu security", f.SecurityPending)); n != 1 {
+					t.Errorf("expected the pending count once, got %d times in:\n%s", n, text)
+				}
 			}
 			if !slices.Equal(report.upgrades, tc.upgrades) {
 				t.Errorf("expected upgrades %v, got %v", tc.upgrades, report.upgrades)
