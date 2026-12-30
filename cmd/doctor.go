@@ -350,8 +350,9 @@ Checks whether your Trellis servers are up to date, and prints the command to
 fix anything that isn't (or can't be confirmed to be).
 
 On each server, it compares the installed Nginx, PHP-FPM and MariaDB with
-what's available from their apt sources and php.net, and checks for a
-required reboot, unattended-upgrades and the Ubuntu release's support window.
+what's available from their apt sources and php.net, and checks for pending
+Ubuntu security updates, unattended-upgrades, a required reboot and the
+Ubuntu release's support window.
 It also checks whether the project's Trellis is on the latest release.
 
 It connects the same way 'trellis provision' does. Without --fix, it never
